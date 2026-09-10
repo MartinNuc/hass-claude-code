@@ -116,13 +116,24 @@ agent is up and chatting with no ability to control anything. See §5.
 # to do with MCP, sending you down the wrong path.
 IS_SANDBOX=1 claude -p "List the tools you have available. Do not call any of them." \
   --output-format json --model haiku \
-  --mcp-config /data/.claude/mcp-assist.json \
+  --mcp-config /data/.claude/mcp-assist.json --strict-mcp-config \
   --tools "" --permission-mode bypassPermissions --setting-sources ""
 ```
 
 Expect `"is_error": false` and a `result` naming HA intent tools such as
 `HassTurnOn` or `GetLiveContext`. If it says it has no tools, the MCP
 connection failed — go to §5.
+
+This is a minimal probe of the **base** MCP config only — it deliberately
+skips `--session-id`, `--system-prompt`, `--max-budget-usd`, `--effort` and
+`--disable-slash-commands`, which a real turn also passes. Run it from
+`/config` and drop `--strict-mcp-config` and you'd implicitly pick up every
+project-scoped extra server defined there, which is not what a real turn
+does either — a turn passes an additional `--mcp-config` only for the
+servers that agent's subentry selected. So a pass here proves the ha-assist
+connection works, not that any given agent's extra servers do; for those,
+check the composed files in `/data/.claude/mcp-assist.d/` against that
+agent's selection instead.
 
 **3 — Does a full turn work?**
 

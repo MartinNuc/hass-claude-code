@@ -184,19 +184,19 @@ The complete set (`config.yaml`). Adding an option means touching `options:`,
 Four options total, and only `ha_agent_key` normally needs a value. Keep it
 that way: every option is a thing a user can get wrong.
 
+Extra MCP servers are deliberately **not** an option, and never should
+become one: their definitions carry credentials, an MCP server does not fit
+HA's add-on schema (no free-form dict type, so `env` and `headers` would
+flatten to `["KEY=value"]` lists), and every schema change risks stranding a
+saved value and stopping the add-on from booting — the failure this project
+shipped in 1.8.0. They live in `/config/.mcp.json` instead, managed with
+`claude mcp add --scope project`.
+
 Nothing else is configurable by the user. Tunables for the Assist path
 (`ASSIST_TIMEOUT_MS`, `ASSIST_MAX_BUDGET_USD`, `ASSIST_WORKSPACE`,
 `ASSIST_MCP_CONFIG`, `ASSIST_MCP_SERVERS_DIR`, `PROMPT_API_PORT`) are
 environment variables read by `lib/claude-runner.js` and `prompt-api.js`,
 intended for debugging.
-
-Still four options, and still only `ha_agent_key` normally needs a value.
-Extra MCP servers are deliberately **not** an option: their definitions carry
-credentials, an MCP server does not fit HA's add-on schema (no free-form dict
-type, so `env` and `headers` would flatten to `["KEY=value"]` lists), and every
-schema change risks stranding a saved value and stopping the add-on from
-booting — the failure this project shipped in 1.8.0. They live in
-`/config/.mcp.json`, managed with `claude mcp add --scope project`.
 
 ---
 
