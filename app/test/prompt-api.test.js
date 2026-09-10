@@ -93,7 +93,7 @@ test("POST /conversation passes the request through to the runner", async () => 
     await post(base, GOOD);
     assert.deepEqual(seen, {
       text: "hi", conversationId: "c1", model: "sonnet", systemPrompt: "sp",
-      webAccess: false, effort: "",
+      webAccess: false, effort: "", mcpServers: [],
     });
   });
 });
@@ -220,4 +220,50 @@ test("unknown paths return 404", async () => {
   await withServer({ runTurn: async () => ({}) }, async (base) => {
     assert.equal((await fetch(`${base}/nope`)).status, 404);
   });
+});
+
+test("GET /health reports the MCP servers an agent may select", async () => {
+  await withServer(
+    { runTurn: async () => ({}), mcpServers: ["notes", "weather"] },
+    async (base) => {
+      const body = await (await health(base)).json();
+      assert.deepEqual(body.mcp_servers, ["notes", "weather"]);
+    },
+  );
+});
+
+test("GET /health reports an empty list when no servers are configured", async () => {
+  await withServer({ runTurn: async () => ({}) }, async (base) => {
+    const body = await (await health(base)).json();
+    assert.deepEqual(body.mcp_servers, []);
+  });
+});
+
+test("POST /conversation forwards the agent's selected MCP servers", async () => {
+  let seen;
+  await withServer(
+    { runTurn: async (a) => { seen = a; return { text: "ok", sessionId: "s" }; } },
+    async (base) => {
+      await post(base, { ...GOOD, mcp_servers: ["weather"] });
+      assert.deepEqual(seen.mcpServers, ["weather"]);
+    },
+  );
+});
+
+test("POST /conversation fails closed on a malformed server list", async () => {
+  // An older integration sends no field at all; a malformed one must not be
+  // able to widen the surface either. Both mean "no extra servers".
+  for (const sent of [undefined, null, "weather", 7, { a: 1 }, ["ok", 3, null]]) {
+    let seen;
+    await withServer(
+      { runTurn: async (a) => { seen = a; return { text: "ok", sessionId: "s" }; } },
+      async (base) => {
+        const body = { ...GOOD };
+        if (sent !== undefined) body.mcp_servers = sent;
+        await post(base, body);
+        const expected = Array.isArray(sent) ? sent.filter((s) => typeof s === "string") : [];
+        assert.deepEqual(seen.mcpServers, expected, `mcp_servers ${JSON.stringify(sent)}`);
+      },
+    );
+  }
 });
