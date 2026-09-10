@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.11.0
+
+**Restart Home Assistant after updating** — this release ships a new version of the integration, and Home Assistant only loads integrations at startup.
+
+**Before you update, if you added MCP servers with `claude mcp add --scope user`:** those servers no longer reach your Assist agents. They were shared with every agent automatically, which meant nobody ever chose to give a particular agent those tools. Add them again from the add-on's Web UI terminal, this time with:
+
+```
+cd /config
+claude mcp add --scope project <name> ...
+```
+
+Then pick which agents may use them under Settings → Devices & Services → Claude Code Agent → your agent → Configure. Your Remote Control session keeps every server defined this way.
+
+**New: extra MCP servers, chosen per agent.** Define a server once in the terminal as above, restart the add-on, and each Claude agent gets a checklist of which ones it may use. An agent with nothing ticked behaves exactly as before.
+
+Selecting a server gives that agent every tool the server exposes, and Assist turns run unattended for anyone who can talk to a voice satellite — so tick them deliberately. Each server also adds a little time to every turn.
+
 ## 1.10.1
 
 **Home Assistant now tells you when a restart is needed.** Updating the add-on replaces the integration's files, but Home Assistant keeps running the old ones until Core restarts — so new options simply did not appear, with nothing anywhere explaining why. There is now a repair notice under Settings when that happens, the way HACS does it.

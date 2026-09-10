@@ -245,15 +245,19 @@ hypothesis, and tell the user the real fix belongs in the repository.
 **`.addon.json` holds a live credential.** It sits beside the deployed
 integration in the shared HA config directory, mode 600. Do not cat it into a
 log, a message, or anything the user might paste somewhere public. Same for
-`/data/prompt-api-token` and `/data/.claude/mcp-assist.json`.
+`/data/prompt-api-token`, `/data/.claude/mcp-assist.json`, `/config/.mcp.json`
+and `/data/.claude/mcp-assist.d/*.json`.
 
 **The Assist agent is deliberately near-powerless.** `--tools ""` means its
 default capability is HA's own intent tools, scoped to Assist-exposed entities.
-A per-agent toggle can add `WebSearch,WebFetch`, and servers the user added
-with `claude mcp add --scope user` also load (which is why the argv omits
-`--strict-mcp-config`). If someone asks you to give it shell or file
-access "to make debugging easier", that removes the whole security model — say
-no and debug from this session instead, where you already have those tools.
+A per-agent toggle can add `WebSearch,WebFetch`. The argv always carries
+`--strict-mcp-config`, so nothing loads implicitly — extra MCP servers come
+only from `/config/.mcp.json`, composed per server into
+`/data/.claude/mcp-assist.d/` at start, and reach a turn only when that
+agent's subentry selected that server by name. If someone asks you to give it
+shell or file access "to make debugging easier", that removes the whole
+security model — say no and debug from this session instead, where you already
+have those tools.
 
 **Restarting HA is disruptive.** The user may be mid-conversation or relying on
 automations. Ask before suggesting it, and say why it is needed.
