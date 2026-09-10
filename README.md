@@ -139,7 +139,7 @@ Servers defined this way are also available to the Remote Control session, which
 
 `/config/.mcp.json` holds whatever credentials your servers need. It lives in `/addon_configs/<slug>/` and is included in Home Assistant backups. The add-on tightens it to mode 600 at every start; `claude mcp add` creates it more permissively, so it can sit world-readable between adding a server and your next add-on restart.
 
-If you previously used `claude mcp add --scope user`, those servers no longer reach Assist agents — re-add them with `cd /config` and `--scope project` as above.
+If you previously used `claude mcp add --scope user`, those servers no longer reach Assist agents — re-add them with `cd /config` and `--scope project` as above, then remove the old registration with `claude mcp remove --scope user <name>` so the server is not defined twice. A `--scope user` server that is never removed keeps reaching your Remote Control session, which is harmless, but it means the same server now lives in two places.
 
 ### Step 6 — Point a pipeline at it
 

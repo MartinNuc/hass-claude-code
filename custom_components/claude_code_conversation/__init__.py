@@ -35,6 +35,23 @@ class ClaudeCodeData:
 type ClaudeCodeConfigEntry = ConfigEntry[ClaudeCodeData]
 
 
+def sanitize_mcp_servers(raw: Any) -> list[str]:
+    """Return `raw` as a list of str server names, or `[]` for anything else.
+
+    `/health`'s `mcp_servers` key comes from outside this process, so it could
+    be anything: a bare string, a dict, an int. `isinstance(raw, list)` guards
+    the CONTAINER, not just its elements — without it a non-list either feeds
+    garbage names into the picker (iterating a string yields one-character
+    names) or, for an int, raises TypeError. Shared by entry setup, the
+    subentry flow's live re-fetch (config_flow.py), and the turn handler
+    reading the stored selection back (entity.py) — the exact same defect was
+    fixed here first and then found again in both other places.
+    """
+    if not isinstance(raw, list):
+        return []
+    return [name for name in raw if isinstance(name, str)]
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ClaudeCodeConfigEntry
 ) -> bool:
@@ -52,20 +69,10 @@ async def async_setup_entry(
     except PromptApiError as err:
         raise ConfigEntryNotReady(str(err)) from err
 
-    # /health comes from outside this process, so the value at this key could
-    # be anything. `isinstance(raw_servers, list)` guards the container, not
-    # just its elements: without it a non-list here (a bare string, a dict, an
-    # int) either fed garbage names into the picker or, for an int, raised
-    # TypeError and took the whole config entry down with it.
-    raw_servers = health.get("mcp_servers")
     entry.runtime_data = ClaudeCodeData(
         client=client,
         claude_version=health.get("claude_version", "unknown"),
-        mcp_servers=(
-            [name for name in raw_servers if isinstance(name, str)]
-            if isinstance(raw_servers, list)
-            else []
-        ),
+        mcp_servers=sanitize_mcp_servers(health.get("mcp_servers")),
     )
 
     await _async_check_restart_required(hass, health)

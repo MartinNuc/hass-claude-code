@@ -11,7 +11,7 @@ cd /config
 claude mcp add --scope project <name> ...
 ```
 
-Then pick which agents may use them under Settings → Devices & Services → Claude Code Agent → your agent → Configure. Your Remote Control session keeps every server defined this way.
+Then pick which agents may use them under Settings → Devices & Services → Claude Code Agent → your agent → Configure. Your Remote Control session keeps every server defined this way. Once the `--scope project` server is working, remove the old `--scope user` one with `claude mcp remove --scope user <name>` — otherwise it stays registered and reaches your Remote Control session as a leftover duplicate.
 
 **New: extra MCP servers, chosen per agent.** Define a server once in the terminal as above, restart the add-on, and each Claude agent gets a checklist of which ones it may use. An agent with nothing ticked behaves exactly as before.
 

@@ -38,7 +38,9 @@ The two surfaces share a container and one set of Claude credentials and
 **nothing else**. Separate MCP configs, separate tool policy, separate
 processes. The Assist session runs with `--tools ""`, so by default it reaches
 nothing but HA's intent tools; web access and extra MCP servers are opt-in
-per agent (§7). It can never reach a shell or your config files. Do not
+per agent (§7). The built-in tool surface never includes a shell or file
+tools — but a selected MCP server runs whatever it runs, on the host, with
+whatever reach its own code has; §7 spells out that trade-off. Do not
 "simplify" this by merging the two configs.
 
 Design notes for the Assist surface:
@@ -153,6 +155,16 @@ naming it in an agent grants everything it exposes (§7). `10-setup.sh` merges
 the same definitions into the Remote Control config, where the Vibecode
 `home-assistant` entry wins any name collision. `ha-assist` and
 `home-assistant` are reserved and skipped with a log line.
+
+The whole design depends on multiple `--mcp-config <file> <file>` arguments
+MERGING rather than the last one replacing the others — otherwise an agent
+selecting any extra server would silently lose the `ha-assist` base config
+and control nothing. Verified empirically against claude 2.1.267: two minimal
+stdio MCP servers, each in its own `--mcp-config` file, each touching a
+marker file on spawn; one real `claude -p` run with both files plus
+`--strict-mcp-config` spawned BOTH servers. If a future Claude Code version
+changes this, this composition scheme breaks silently — re-verify before
+assuming it still holds.
 
 There is no override and no user configuration on the base Assist endpoint —
 a `ha_mcp_token`/`ha_url` pair existed briefly and was removed: its only

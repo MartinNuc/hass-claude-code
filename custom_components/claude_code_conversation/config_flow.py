@@ -27,6 +27,7 @@ from homeassistant.helpers.selector import (
     TemplateSelector,
 )
 
+from . import sanitize_mcp_servers
 from .client import PromptApiAuthError, PromptApiClient, PromptApiError
 from .const import (
     CONF_BASE_URL,
@@ -258,11 +259,21 @@ class ConversationSubentryFlowHandler(ConfigSubentryFlow):
         # defensively: an unloaded entry has no runtime_data at all.
         runtime = getattr(self._get_entry(), "runtime_data", None)
         available = list(runtime.mcp_servers) if runtime else []
-        stored = [
-            name
-            for name in (self.options.get(CONF_MCP_SERVERS) or [])
-            if isinstance(name, str)
-        ]
+        if runtime is not None:
+            # `runtime.mcp_servers` is only ever refreshed by a full entry
+            # reload (restarting the HA integration, not the add-on), so a
+            # server added in the terminal since setup would otherwise never
+            # appear here no matter how many times the user reopens this
+            # form. Re-fetch live and prefer that; fall back to the cached
+            # value when the add-on is unreachable so the form still renders
+            # and the user can still edit the agent's name or model.
+            try:
+                health = await runtime.client.async_health()
+            except PromptApiError:
+                pass
+            else:
+                available = sanitize_mcp_servers(health.get("mcp_servers"))
+        stored = sanitize_mcp_servers(self.options.get(CONF_MCP_SERVERS))
         # A stored name the add-on no longer reports still has to appear, or
         # the selector rejects the saved value and the user can never clear
         # it. Union, not just what the add-on currently has.

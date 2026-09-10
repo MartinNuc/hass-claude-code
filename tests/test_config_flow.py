@@ -141,26 +141,33 @@ async def test_conversation_subentry_creates_agent(
     )
 
     mock_config_entry.add_to_hass(hass)
+    # The init form now re-fetches /health live (FIX 1), and creating the
+    # subentry triggers an entry reload that fetches it again as a background
+    # task — repeat=True and staying inside one aioresponses() block covers
+    # all of that, as the other subentry tests below do.
     with aioresponses() as mocked:
-        mocked.get(HEALTH_URL, payload={"ok": True, "claude_version": "2.1.99"})
+        mocked.get(
+            HEALTH_URL, payload={"ok": True, "claude_version": "2.1.99"}, repeat=True
+        )
         assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
         await hass.async_block_till_done()
 
-    result = await hass.config_entries.subentries.async_init(
-        (mock_config_entry.entry_id, "conversation"),
-        context={"source": config_entries.SOURCE_USER},
-    )
-    assert result["type"] is FlowResultType.FORM
+        result = await hass.config_entries.subentries.async_init(
+            (mock_config_entry.entry_id, "conversation"),
+            context={"source": config_entries.SOURCE_USER},
+        )
+        assert result["type"] is FlowResultType.FORM
 
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"],
-        {
-            CONF_NAME: "Voice",
-            CONF_MODEL: "haiku",
-            CONF_PROMPT: "Be brief.",
-            CONF_WEB_ACCESS: False,
-        },
-    )
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"],
+            {
+                CONF_NAME: "Voice",
+                CONF_MODEL: "haiku",
+                CONF_PROMPT: "Be brief.",
+                CONF_WEB_ACCESS: False,
+            },
+        )
+        await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Voice"
@@ -182,15 +189,19 @@ async def test_conversation_subentry_web_access_defaults_off(
     from custom_components.claude_code_conversation.const import CONF_WEB_ACCESS
 
     mock_config_entry.add_to_hass(hass)
+    # The init form re-fetches /health live (FIX 1), so the subentry call has
+    # to stay inside the mock.
     with aioresponses() as mocked:
-        mocked.get(HEALTH_URL, payload={"ok": True, "claude_version": "2.1.99"})
+        mocked.get(
+            HEALTH_URL, payload={"ok": True, "claude_version": "2.1.99"}, repeat=True
+        )
         assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
         await hass.async_block_till_done()
 
-    result = await hass.config_entries.subentries.async_init(
-        (mock_config_entry.entry_id, "conversation"),
-        context={"source": config_entries.SOURCE_USER},
-    )
+        result = await hass.config_entries.subentries.async_init(
+            (mock_config_entry.entry_id, "conversation"),
+            context={"source": config_entries.SOURCE_USER},
+        )
     key = next(
         k for k in result["data_schema"].schema if str(k) == CONF_WEB_ACCESS
     )
@@ -207,8 +218,13 @@ async def test_conversation_subentry_reconfigure(
     from custom_components.claude_code_conversation.const import CONF_NAME
 
     mock_config_entry.add_to_hass(hass)
+    # The init form re-fetches /health live (FIX 1) on every show, and both
+    # create and reconfigure trigger an entry reload (another /health call) as
+    # a background task — repeat=True covers all of them.
     with aioresponses() as mocked:
-        mocked.get(HEALTH_URL, payload={"ok": True, "claude_version": "2.1.99"})
+        mocked.get(
+            HEALTH_URL, payload={"ok": True, "claude_version": "2.1.99"}, repeat=True
+        )
         assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
         await hass.async_block_till_done()
 
@@ -312,6 +328,10 @@ async def test_subentry_offers_the_addons_mcp_servers(
     )
 
     mock_config_entry.add_to_hass(hass)
+    # The init form re-fetches /health live (FIX 1), and creating the
+    # subentry triggers an entry reload (another /health call) as a
+    # background task — repeat=True inside one aioresponses() block covers
+    # all of that.
     with aioresponses() as mocked:
         mocked.get(
             HEALTH_URL,
@@ -320,26 +340,28 @@ async def test_subentry_offers_the_addons_mcp_servers(
                 "claude_version": "2.1.99",
                 "mcp_servers": ["notes", "weather"],
             },
+            repeat=True,
         )
         assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
         await hass.async_block_till_done()
 
-    result = await hass.config_entries.subentries.async_init(
-        (mock_config_entry.entry_id, "conversation"),
-        context={"source": config_entries.SOURCE_USER},
-    )
-    assert CONF_MCP_SERVERS in result["data_schema"].schema
+        result = await hass.config_entries.subentries.async_init(
+            (mock_config_entry.entry_id, "conversation"),
+            context={"source": config_entries.SOURCE_USER},
+        )
+        assert CONF_MCP_SERVERS in result["data_schema"].schema
 
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"],
-        {
-            CONF_NAME: "Voice",
-            CONF_MODEL: "haiku",
-            CONF_PROMPT: "Be brief.",
-            CONF_WEB_ACCESS: False,
-            CONF_MCP_SERVERS: ["weather"],
-        },
-    )
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"],
+            {
+                CONF_NAME: "Voice",
+                CONF_MODEL: "haiku",
+                CONF_PROMPT: "Be brief.",
+                CONF_WEB_ACCESS: False,
+                CONF_MCP_SERVERS: ["weather"],
+            },
+        )
+        await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_MCP_SERVERS] == ["weather"]
@@ -353,15 +375,19 @@ async def test_subentry_hides_the_picker_when_no_servers_exist(
     from custom_components.claude_code_conversation.const import CONF_MCP_SERVERS
 
     mock_config_entry.add_to_hass(hass)
+    # The init form re-fetches /health live (FIX 1), so the subentry call has
+    # to stay inside the mock.
     with aioresponses() as mocked:
-        mocked.get(HEALTH_URL, payload={"ok": True, "claude_version": "2.1.99"})
+        mocked.get(
+            HEALTH_URL, payload={"ok": True, "claude_version": "2.1.99"}, repeat=True
+        )
         assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
         await hass.async_block_till_done()
 
-    result = await hass.config_entries.subentries.async_init(
-        (mock_config_entry.entry_id, "conversation"),
-        context={"source": config_entries.SOURCE_USER},
-    )
+        result = await hass.config_entries.subentries.async_init(
+            (mock_config_entry.entry_id, "conversation"),
+            context={"source": config_entries.SOURCE_USER},
+        )
     assert CONF_MCP_SERVERS not in result["data_schema"].schema
 
 
@@ -382,16 +408,25 @@ async def test_subentry_keeps_a_server_the_addon_no_longer_has(
     )
 
     mock_config_entry.add_to_hass(hass)
-    # Creating and reconfiguring a subentry both fire the entry's update
-    # listener, which reloads the whole entry (a fresh `/health` call) as a
-    # background task. `repeat=True` and staying inside the mocked context
-    # for the rest of the test keeps that reload from falling through to a
-    # real request and wiping `runtime_data` out from under us.
+    # Three /health calls report "notes" before anything changes: entry
+    # setup, the live re-fetch (FIX 1) the create-flow's init form makes, and
+    # the reload that creating the subentry triggers in the background. The
+    # fourth call is the live re-fetch for the reconfigure form, by which
+    # point the add-on's own state has moved on and "notes" is gone —
+    # `repeat=3` keeps that from also swallowing the fourth call.
     with aioresponses() as mocked:
         mocked.get(
             HEALTH_URL,
             payload={"ok": True, "claude_version": "2.1.99", "mcp_servers": ["notes"]},
-            repeat=True,
+            repeat=3,
+        )
+        mocked.get(
+            HEALTH_URL,
+            payload={
+                "ok": True,
+                "claude_version": "2.1.99",
+                "mcp_servers": ["weather"],
+            },
         )
         assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
         await hass.async_block_till_done()
@@ -414,8 +449,6 @@ async def test_subentry_keeps_a_server_the_addon_no_longer_has(
         subentry_id = next(iter(mock_config_entry.subentries))
 
         # The add-on now reports a different set; "notes" is gone.
-        mock_config_entry.runtime_data.mcp_servers = ["weather"]
-
         result = await hass.config_entries.subentries.async_init(
             (mock_config_entry.entry_id, "conversation"),
             context={
@@ -426,3 +459,74 @@ async def test_subentry_keeps_a_server_the_addon_no_longer_has(
         )
     options = result["data_schema"].schema[CONF_MCP_SERVERS].config["options"]
     assert options == ["notes", "weather"]
+
+
+async def test_subentry_picker_refreshes_from_a_live_health_check(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """A server added after setup appears in the picker with no HA reload.
+
+    `runtime_data.mcp_servers` is only refreshed by a full config-entry
+    reload, and restarting the ADD-ON does not cause that. The picker has to
+    ask the add-on again when the form is built, or the documented "restart
+    the add-on to see it here" instructions are simply false.
+    """
+    from custom_components.claude_code_conversation.const import CONF_MCP_SERVERS
+
+    mock_config_entry.add_to_hass(hass)
+    with aioresponses() as mocked:
+        mocked.get(
+            HEALTH_URL,
+            payload={"ok": True, "claude_version": "2.1.99", "mcp_servers": ["notes"]},
+        )
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        # "weather" was registered in the terminal after setup — no reload
+        # happened, only a fresh /health call.
+        mocked.get(
+            HEALTH_URL,
+            payload={
+                "ok": True,
+                "claude_version": "2.1.99",
+                "mcp_servers": ["notes", "weather"],
+            },
+        )
+        result = await hass.config_entries.subentries.async_init(
+            (mock_config_entry.entry_id, "conversation"),
+            context={"source": config_entries.SOURCE_USER},
+        )
+
+    options = result["data_schema"].schema[CONF_MCP_SERVERS].config["options"]
+    assert options == ["notes", "weather"]
+
+
+async def test_subentry_picker_falls_back_when_the_addon_is_unreachable(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """A dead add-on must not block editing an agent's name or model.
+
+    The live refresh is a nice-to-have; the form itself must always render,
+    using whichever names were last cached at setup.
+    """
+    from custom_components.claude_code_conversation.const import CONF_MCP_SERVERS
+
+    mock_config_entry.add_to_hass(hass)
+    with aioresponses() as mocked:
+        mocked.get(
+            HEALTH_URL,
+            payload={"ok": True, "claude_version": "2.1.99", "mcp_servers": ["notes"]},
+        )
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        # The add-on is unreachable by the time the form is opened.
+        mocked.get(HEALTH_URL, status=500)
+        result = await hass.config_entries.subentries.async_init(
+            (mock_config_entry.entry_id, "conversation"),
+            context={"source": config_entries.SOURCE_USER},
+        )
+
+    assert result["type"] is FlowResultType.FORM
+    options = result["data_schema"].schema[CONF_MCP_SERVERS].config["options"]
+    assert options == ["notes"]
