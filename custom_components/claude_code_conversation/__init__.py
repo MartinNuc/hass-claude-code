@@ -27,6 +27,9 @@ class ClaudeCodeData:
 
     client: PromptApiClient
     claude_version: str
+    # Names the add-on composed at container start. The subentry flow offers
+    # these as choices; an older add-on reports nothing, which means none.
+    mcp_servers: list[str]
 
 
 type ClaudeCodeConfigEntry = ConfigEntry[ClaudeCodeData]
@@ -50,7 +53,11 @@ async def async_setup_entry(
         raise ConfigEntryNotReady(str(err)) from err
 
     entry.runtime_data = ClaudeCodeData(
-        client=client, claude_version=health.get("claude_version", "unknown")
+        client=client,
+        claude_version=health.get("claude_version", "unknown"),
+        mcp_servers=[
+            name for name in (health.get("mcp_servers") or []) if isinstance(name, str)
+        ],
     )
 
     await _async_check_restart_required(hass, health)

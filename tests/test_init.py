@@ -134,3 +134,39 @@ async def test_no_restart_issue_from_an_older_addon(
         await hass.async_block_till_done()
 
     assert ir.async_get(hass).async_get_issue(DOMAIN, RESTART_REQUIRED_ISSUE) is None
+
+
+async def test_setup_records_available_mcp_servers(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """The names the add-on composed become the config flow's options."""
+    mock_config_entry.add_to_hass(hass)
+    with aioresponses() as mocked:
+        mocked.get(
+            "http://addon:8098/health",
+            payload={
+                "ok": True,
+                "claude_version": "2.1.99",
+                "mcp_servers": ["notes", "weather"],
+            },
+        )
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert mock_config_entry.runtime_data.mcp_servers == ["notes", "weather"]
+
+
+async def test_setup_tolerates_an_addon_without_mcp_servers(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """An older add-on reports no field at all; that is not an error."""
+    mock_config_entry.add_to_hass(hass)
+    with aioresponses() as mocked:
+        mocked.get(
+            "http://addon:8098/health",
+            payload={"ok": True, "claude_version": "2.1.99"},
+        )
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert mock_config_entry.runtime_data.mcp_servers == []

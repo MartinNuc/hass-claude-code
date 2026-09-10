@@ -132,6 +132,7 @@ async def test_async_converse_sends_expected_body_and_auth(
         "system_prompt": "be nice",
         "web_access": False,
         "effort": "",
+        "mcp_servers": [],
     }
     assert request.kwargs["headers"]["Authorization"] == f"Bearer {TOKEN}"
 
@@ -237,3 +238,35 @@ async def test_async_converse_tolerates_missing_optional_fields(
         result = await client.async_converse("hello", "conv-1", "sonnet", "be nice")
 
     assert result == ConverseResult(text="", session_id="", is_error=False)
+
+
+async def test_converse_sends_selected_mcp_servers() -> None:
+    """The agent's selection reaches the add-on."""
+    async with aiohttp.ClientSession() as session:
+        client = PromptApiClient(BASE_URL, TOKEN, session)
+        with aioresponses() as mocked:
+            mocked.post(
+                CONVERSE_URL,
+                payload={"text": "ok", "session_id": "s1", "is_error": False},
+            )
+            await client.async_converse(
+                "hi", "c1", "sonnet", "sp", mcp_servers=["weather"]
+            )
+            body = mocked.requests[("POST", URL(CONVERSE_URL))][-1].kwargs["json"]
+
+    assert body["mcp_servers"] == ["weather"]
+
+
+async def test_converse_defaults_to_no_mcp_servers() -> None:
+    """Omitting the argument sends an empty list, never a missing key."""
+    async with aiohttp.ClientSession() as session:
+        client = PromptApiClient(BASE_URL, TOKEN, session)
+        with aioresponses() as mocked:
+            mocked.post(
+                CONVERSE_URL,
+                payload={"text": "ok", "session_id": "s1", "is_error": False},
+            )
+            await client.async_converse("hi", "c1", "sonnet", "sp")
+            body = mocked.requests[("POST", URL(CONVERSE_URL))][-1].kwargs["json"]
+
+    assert body["mcp_servers"] == []
