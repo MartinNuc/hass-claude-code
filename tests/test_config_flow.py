@@ -296,3 +296,133 @@ def test_read_addon_discovery_tolerates_missing_keys(tmp_path) -> None:
             CONF_BASE_URL: "http://addon:8098",
             CONF_TOKEN: "",
         }
+
+
+async def test_subentry_offers_the_addons_mcp_servers(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """The picker lists what the add-on composed, and stores the choice."""
+    from homeassistant.const import CONF_LLM_HASS_API, CONF_MODEL, CONF_PROMPT
+    from homeassistant.helpers import llm
+
+    from custom_components.claude_code_conversation.const import (
+        CONF_MCP_SERVERS,
+        CONF_NAME,
+        CONF_WEB_ACCESS,
+    )
+
+    mock_config_entry.add_to_hass(hass)
+    with aioresponses() as mocked:
+        mocked.get(
+            HEALTH_URL,
+            payload={
+                "ok": True,
+                "claude_version": "2.1.99",
+                "mcp_servers": ["notes", "weather"],
+            },
+        )
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    result = await hass.config_entries.subentries.async_init(
+        (mock_config_entry.entry_id, "conversation"),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    assert CONF_MCP_SERVERS in result["data_schema"].schema
+
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {
+            CONF_NAME: "Voice",
+            CONF_MODEL: "haiku",
+            CONF_PROMPT: "Be brief.",
+            CONF_WEB_ACCESS: False,
+            CONF_MCP_SERVERS: ["weather"],
+        },
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_MCP_SERVERS] == ["weather"]
+    assert result["data"][CONF_LLM_HASS_API] == [llm.LLM_API_ASSIST]
+
+
+async def test_subentry_hides_the_picker_when_no_servers_exist(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """An empty multi-select is worse than no field at all."""
+    from custom_components.claude_code_conversation.const import CONF_MCP_SERVERS
+
+    mock_config_entry.add_to_hass(hass)
+    with aioresponses() as mocked:
+        mocked.get(HEALTH_URL, payload={"ok": True, "claude_version": "2.1.99"})
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    result = await hass.config_entries.subentries.async_init(
+        (mock_config_entry.entry_id, "conversation"),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    assert CONF_MCP_SERVERS not in result["data_schema"].schema
+
+
+async def test_subentry_keeps_a_server_the_addon_no_longer_has(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """A stale selection must stay visible so the user can remove it.
+
+    If the option list held only what the add-on currently reports, the
+    selector would reject the stored value and the user could never clear it.
+    """
+    from homeassistant.const import CONF_MODEL, CONF_PROMPT
+
+    from custom_components.claude_code_conversation.const import (
+        CONF_MCP_SERVERS,
+        CONF_NAME,
+        CONF_WEB_ACCESS,
+    )
+
+    mock_config_entry.add_to_hass(hass)
+    # Creating and reconfiguring a subentry both fire the entry's update
+    # listener, which reloads the whole entry (a fresh `/health` call) as a
+    # background task. `repeat=True` and staying inside the mocked context
+    # for the rest of the test keeps that reload from falling through to a
+    # real request and wiping `runtime_data` out from under us.
+    with aioresponses() as mocked:
+        mocked.get(
+            HEALTH_URL,
+            payload={"ok": True, "claude_version": "2.1.99", "mcp_servers": ["notes"]},
+            repeat=True,
+        )
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        result = await hass.config_entries.subentries.async_init(
+            (mock_config_entry.entry_id, "conversation"),
+            context={"source": config_entries.SOURCE_USER},
+        )
+        await hass.config_entries.subentries.async_configure(
+            result["flow_id"],
+            {
+                CONF_NAME: "Voice",
+                CONF_MODEL: "haiku",
+                CONF_PROMPT: "Be brief.",
+                CONF_WEB_ACCESS: False,
+                CONF_MCP_SERVERS: ["notes"],
+            },
+        )
+        await hass.async_block_till_done()
+        subentry_id = next(iter(mock_config_entry.subentries))
+
+        # The add-on now reports a different set; "notes" is gone.
+        mock_config_entry.runtime_data.mcp_servers = ["weather"]
+
+        result = await hass.config_entries.subentries.async_init(
+            (mock_config_entry.entry_id, "conversation"),
+            context={
+                "source": config_entries.SOURCE_RECONFIGURE,
+                "entry_id": mock_config_entry.entry_id,
+                "subentry_id": subentry_id,
+            },
+        )
+    options = result["data_schema"].schema[CONF_MCP_SERVERS].config["options"]
+    assert options == ["notes", "weather"]
