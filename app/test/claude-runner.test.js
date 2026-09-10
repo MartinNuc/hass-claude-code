@@ -333,3 +333,95 @@ test("runTurn throws on unparseable output", async () => {
     (err) => err instanceof ClaudeError && err.code === "failed",
   );
 });
+
+function serversDirWith(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcpd-"));
+  for (const [name, body] of Object.entries(files)) {
+    fs.writeFileSync(path.join(dir, name), body);
+  }
+  return dir;
+}
+
+test("runTurn passes a config path for each server the agent selected", async () => {
+  const dir = serversDirWith({
+    "weather.json": "{}", "notes.json": "{}", "unused.json": "{}",
+  });
+  const { runner, argv } = runnerWith("success", { mcpServersDir: dir });
+
+  await runner.runTurn({
+    text: "hi", conversationId: "c1", model: "sonnet", systemPrompt: "sp",
+    mcpServers: ["weather", "notes"],
+  });
+
+  const args = argv();
+  const i = args.indexOf("--mcp-config");
+  // Sorted, so the argv is stable across turns regardless of selection order.
+  // The path list runs to the end of argv — nothing may follow it.
+  assert.deepEqual(
+    args.slice(i + 2),
+    [path.join(dir, "notes.json"), path.join(dir, "weather.json")],
+  );
+  assert.ok(args.includes("--strict-mcp-config"));
+  assert.ok(!args.includes(path.join(dir, "unused.json")));
+});
+
+test("runTurn drops a server name the add-on never composed", async () => {
+  const dir = serversDirWith({ "weather.json": "{}" });
+  const { runner, argv } = runnerWith("success", { mcpServersDir: dir });
+
+  await runner.runTurn({
+    text: "hi", conversationId: "c1", model: "sonnet", systemPrompt: "sp",
+    mcpServers: ["weather", "deleted-last-week"],
+  });
+
+  const args = argv();
+  const i = args.indexOf("--mcp-config");
+  // Dropped, not fatal: a stale name must not take the agent's Home
+  // Assistant intent tools offline with it.
+  assert.deepEqual(args.slice(i + 2), [path.join(dir, "weather.json")]);
+});
+
+test("runTurn ignores a composed file whose name could swallow a flag", async () => {
+  // --mcp-config is variadic. A file called "--strict-mcp-config.json" would
+  // otherwise become a path that eats the flag terminating the list.
+  const dir = serversDirWith({ "--strict-mcp-config.json": "{}", "ok.json": "{}" });
+  const { runner, argv } = runnerWith("success", { mcpServersDir: dir });
+
+  await runner.runTurn({
+    text: "hi", conversationId: "c1", model: "sonnet", systemPrompt: "sp",
+    mcpServers: ["--strict-mcp-config", "ok"],
+  });
+
+  const args = argv();
+  const i = args.indexOf("--mcp-config");
+  assert.deepEqual(args.slice(i + 2), [path.join(dir, "ok.json")]);
+});
+
+test("runTurn reaches only the base config when nothing is selected", async () => {
+  const dir = serversDirWith({ "weather.json": "{}" });
+  const { runner, argv } = runnerWith("success", { mcpServersDir: dir });
+
+  await runner.runTurn({
+    text: "hi", conversationId: "c1", model: "sonnet", systemPrompt: "sp",
+  });
+
+  const args = argv();
+  const i = args.indexOf("--mcp-config");
+  // Base config only, and it ends the argv.
+  assert.equal(args.length, i + 2);
+});
+
+test("createRunner reports the composed server names, sorted", () => {
+  const dir = serversDirWith({
+    "weather.json": "{}", "notes.json": "{}", "not-json.txt": "x", "--bad.json": "{}",
+  });
+  const { availableMcpServers } = createRunner({ claudeBin: FAKE, mcpServersDir: dir });
+  assert.deepEqual(availableMcpServers, ["notes", "weather"]);
+});
+
+test("createRunner tolerates a missing servers directory", () => {
+  const { availableMcpServers } = createRunner({
+    claudeBin: FAKE, mcpServersDir: "/nonexistent/mcp-assist.d",
+  });
+  assert.deepEqual(availableMcpServers, []);
+});
