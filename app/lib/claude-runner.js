@@ -8,9 +8,9 @@
 //
 // Two capabilities can be added on top, both off unless asked for:
 //   * web access, per agent, via WEB_TOOLS below;
-//   * MCP servers the user registered with `claude mcp add --scope user`,
-//     which are picked up because --strict-mcp-config is deliberately NOT
-//     passed (that flag is exactly what excludes settings-configured servers).
+//   * extra MCP servers, per agent, selected by name from the set the add-on
+//     composed at start from /config/.mcp.json. --strict-mcp-config means
+//     nothing else can load.
 //
 // Everything here runs unattended: an Assist turn has no human to answer a
 // permission prompt, and it is invocable by anyone who can speak to a voice
@@ -62,7 +62,7 @@ class ClaudeError extends Error {
   }
 }
 
-function buildArgs({ text, sessionId, model, systemPrompt, resume, mcpConfig, maxBudgetUsd, webAccess = false, effort = "" }) {
+function buildArgs({ text, sessionId, model, systemPrompt, resume, mcpConfig, maxBudgetUsd, webAccess = false, effort = "", mcpServerFiles = [] }) {
   return [
     ...(EFFORT_LEVELS.has(effort) ? ["--effort", effort] : []),
     "-p", text,
@@ -81,18 +81,28 @@ function buildArgs({ text, sessionId, model, systemPrompt, resume, mcpConfig, ma
     // a new session and a fresh snapshot), so a stale clock or a just-exposed
     // entity self-corrects within minutes. Acceptable, but not obvious.
     "--system-prompt-snapshot", "on",
-    "--mcp-config", mcpConfig,
-    // NOT --strict-mcp-config. That flag excludes MCP servers configured
-    // through settings, and leaving it off is what lets a user register extra
-    // servers from the add-on's web terminal with `claude mcp add --scope
-    // user` and have the Assist agent see them next to Home Assistant's own.
-    // The trade is real and documented in CLAUDE.md §7: any server added that
-    // way is reachable by voice, unattended.
     "--tools", webAccess ? WEB_TOOLS : "",
     "--permission-mode", "bypassPermissions",
     "--setting-sources", "",
     "--disable-slash-commands",
     "--max-budget-usd", String(maxBudgetUsd),
+    // Closed by construction. Without this, servers registered with
+    // `claude mcp add --scope user` load into every Assist agent implicitly
+    // — a grant nobody made per agent, on a surface that runs unattended for
+    // anyone within earshot of a voice satellite. Extra servers now reach an
+    // agent only by being composed into a file AND named by that agent's
+    // subentry.
+    "--strict-mcp-config",
+    // LAST, deliberately. --mcp-config is variadic: it consumes every
+    // following token until one starts with "-". Anything placed after it
+    // would be swallowed as a config path — and a swallowed
+    // --strict-mcp-config fails OPEN, silently restoring the implicit MCP
+    // loading this change exists to end. Keeping the list terminal means
+    // there is nothing left to swallow, so the guarantee does not depend on
+    // the argument parser behaving as documented. Paths only, never a JSON
+    // string: argv is world-readable via `ps`, and these files hold tokens.
+    // Do not append a flag below this line.
+    "--mcp-config", mcpConfig, ...mcpServerFiles,
   ];
 }
 

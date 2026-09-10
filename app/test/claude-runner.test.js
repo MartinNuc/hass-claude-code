@@ -46,15 +46,58 @@ test("buildArgs closes the tool surface by default", () => {
   assert.equal(args[args.indexOf("--system-prompt") + 1], "sp");
 });
 
-test("buildArgs omits --strict-mcp-config so user-registered MCP servers load", () => {
-  // Deliberate, not an oversight: that flag is exactly what excludes servers
-  // added with `claude mcp add --scope user`, which is how a user extends the
-  // Assist agent from the add-on's web terminal.
+test("buildArgs passes --strict-mcp-config so only composed servers load", () => {
+  // Deliberate reversal. Without this flag, servers registered with
+  // `claude mcp add --scope user` load implicitly into every Assist agent,
+  // which is a grant nobody made per agent. Selection is now explicit.
   const args = buildArgs({
     text: "hi", sessionId: "s1", model: "sonnet", systemPrompt: "sp", resume: false,
+    mcpConfig: "/data/.claude/mcp-assist.json",
   });
-  assert.ok(!args.includes("--strict-mcp-config"));
-  assert.ok(args.includes("--mcp-config"));
+  assert.ok(args.includes("--strict-mcp-config"));
+  const i = args.indexOf("--mcp-config");
+  assert.equal(args[i + 1], "/data/.claude/mcp-assist.json");
+  // The variadic must be the last thing in argv — see the next test.
+  assert.equal(args.length, i + 2);
+});
+
+test("the --mcp-config path list is the last thing in argv", () => {
+  // --mcp-config is variadic: it consumes tokens until the next --flag. If
+  // anything followed it, a future edit that put a flag there would see it
+  // silently swallowed as a config path — and a swallowed
+  // --strict-mcp-config fails OPEN, quietly restoring implicit MCP loading.
+  // Making the list terminal removes the failure mode instead of relying on
+  // the parser to terminate it correctly.
+  const args = buildArgs({
+    text: "hi", sessionId: "s1", model: "sonnet", systemPrompt: "sp", resume: false,
+    mcpConfig: "/base.json", mcpServerFiles: ["/d/a.json", "/d/b.json"],
+  });
+  assert.equal(args.indexOf("--mcp-config"), args.length - 4);
+  assert.ok(args.indexOf("--strict-mcp-config") < args.indexOf("--mcp-config"));
+});
+
+test("buildArgs appends one --mcp-config path per selected server", () => {
+  const args = buildArgs({
+    text: "hi", sessionId: "s1", model: "sonnet", systemPrompt: "sp", resume: false,
+    mcpConfig: "/base.json",
+    mcpServerFiles: ["/d/notes.json", "/d/weather.json"],
+  });
+  const i = args.indexOf("--mcp-config");
+  assert.deepEqual(
+    args.slice(i + 1),
+    ["/base.json", "/d/notes.json", "/d/weather.json"],
+  );
+  assert.ok(args.includes("--strict-mcp-config"));
+});
+
+test("buildArgs with no servers selected passes only the base config", () => {
+  const args = buildArgs({
+    text: "hi", sessionId: "s1", model: "sonnet", systemPrompt: "sp", resume: false,
+    mcpConfig: "/base.json",
+  });
+  const i = args.indexOf("--mcp-config");
+  assert.deepEqual(args.slice(i + 1), ["/base.json"]);
+  assert.ok(args.includes("--strict-mcp-config"));
 });
 
 test("buildArgs opens web tools only when the agent asks for them", () => {
