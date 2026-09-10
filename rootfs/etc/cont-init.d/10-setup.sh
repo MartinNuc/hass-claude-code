@@ -77,7 +77,17 @@ if [[ -f "${SHARED_MCP}" ]]; then
       "${SHARED_MCP}" >/dev/null 2>&1; then
     SHARED_SERVERS="$(jq -c '.mcpServers' "${SHARED_MCP}")"
     if jq -e 'has("home-assistant")' <<<"${SHARED_SERVERS}" >/dev/null 2>&1; then
-      bashio::log.warning "A server named 'home-assistant' in ${SHARED_MCP} is shadowed by the add-on's own Vibecode Agent entry."
+      # Shadowing only actually happens when the add-on's own entry exists to
+      # do the shadowing, i.e. when ha_agent_key is set. With a blank key,
+      # VIBECODE_SERVER (below) stays {}, so $shared + {} == $shared and the
+      # user's own 'home-assistant' entry is what Remote Control gets —
+      # warning about shadowing here would tell the user the opposite of
+      # what happened.
+      if [[ -n "${HA_AGENT_KEY}" ]]; then
+        bashio::log.warning "A server named 'home-assistant' in ${SHARED_MCP} is shadowed by the add-on's own Vibecode Agent entry."
+      else
+        bashio::log.info "Using the 'home-assistant' MCP server defined in ${SHARED_MCP} as-is (ha_agent_key is not set, so the add-on has no entry of its own to shadow it)."
+      fi
     fi
   else
     bashio::log.error "${SHARED_MCP} is not valid MCP config JSON — no shared servers for Remote Control."

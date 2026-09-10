@@ -159,6 +159,16 @@ if [[ "${compose_shared}" == true ]]; then
         bashio::log.warning "Ignoring MCP server '${name}': the add-on reserves that name."
         continue
       fi
+      # `claude mcp add` always writes an object, but /config/.mcp.json is
+      # user-editable, and a scalar value here (e.g. {"x":"nope"}) makes the
+      # composition jq below fail with "Cannot index string with string" and
+      # exit non-zero under set -euo pipefail — which halts the whole
+      # container. Skip it instead of letting jq discover that for us.
+      if ! jq -e --arg n "${name}" '.mcpServers[$n] | type == "object"' \
+          "${SHARED_MCP}" >/dev/null 2>&1; then
+        bashio::log.warning "Ignoring MCP server '${name}': its definition is not a JSON object."
+        continue
+      fi
       # 600 at creation, before any content: these carry the server's own
       # credentials just as mcp-assist.json carries the supervisor token.
       install -m 600 /dev/null "${SERVERS_DIR}/${name}.json"
@@ -176,17 +186,27 @@ fi
 # outcome to debug. Never fatal, and the name is the only thing logged — a
 # user-supplied URL can itself carry a token.
 for name in ${shared_names[@]+"${shared_names[@]}"}; do
-  server_url="$(jq -r --arg n "${name}" '.mcpServers[$n].url // empty' "${SHARED_MCP}")"
+  # Composition above already rejects a non-object server value, but this
+  # loop re-reads ${SHARED_MCP} independently — guard it the same way the
+  # ha-assist probe guards curl: an unguarded jq failure here would be a
+  # bare command-substitution assignment under set -euo pipefail and would
+  # halt the whole container, exactly like the composition-loop bug this
+  # mirrors.
+  server_url="$(jq -r --arg n "${name}" '.mcpServers[$n].url // empty' "${SHARED_MCP}" 2>/dev/null)" \
+    || server_url=""
   if [[ -z "${server_url}" ]]; then
     bashio::log.info "Extra MCP server '${name}': configured (stdio, not probed)."
     continue
   fi
 
   header_args=()
+  # Same guard as above, applied to the process substitution: `|| true`
+  # keeps a jq failure from propagating and killing the container.
   while IFS= read -r header; do
     [[ -n "${header}" ]] && header_args+=(-H "${header}")
   done < <(jq -r --arg n "${name}" \
-    '.mcpServers[$n].headers // {} | to_entries[] | "\(.key): \(.value)"' "${SHARED_MCP}")
+    '.mcpServers[$n].headers // {} | to_entries[] | "\(.key): \(.value)"' \
+    "${SHARED_MCP}" 2>/dev/null || true)
 
   shared_status="$(curl -s -o /dev/null -w '%{http_code}' \
     --max-time 10 \
