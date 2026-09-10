@@ -986,12 +986,21 @@ class ClaudeCodeData:
 and in `async_setup_entry`:
 
 ```python
+    # /health is outside this process, so its shape can be anything.
+    # `isinstance(raw_servers, list)` guards the CONTAINER, not just its
+    # elements. Relying on `or []` alone only catches falsy values, so a
+    # truthy non-list survives and gets iterated: a bare string yields one
+    # entry per character, a dict yields its keys, and an int raises
+    # TypeError inside async_setup_entry — taking the whole integration down.
+    raw_servers = health.get("mcp_servers")
     entry.runtime_data = ClaudeCodeData(
         client=client,
         claude_version=health.get("claude_version", "unknown"),
-        mcp_servers=[
-            name for name in (health.get("mcp_servers") or []) if isinstance(name, str)
-        ],
+        mcp_servers=(
+            [name for name in raw_servers if isinstance(name, str)]
+            if isinstance(raw_servers, list)
+            else []
+        ),
     )
 ```
 
