@@ -170,3 +170,44 @@ async def test_setup_tolerates_an_addon_without_mcp_servers(
         await hass.async_block_till_done()
 
     assert mock_config_entry.runtime_data.mcp_servers == []
+
+
+async def test_setup_tolerates_a_non_list_mcp_servers_field(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """A malformed /health value must not crash setup, let alone the entry.
+
+    An int here used to raise TypeError inside async_setup_entry and take the
+    whole config entry down with it — precisely the failure mode this field
+    must never cause, since /health is outside this process.
+    """
+    mock_config_entry.add_to_hass(hass)
+    with aioresponses() as mocked:
+        mocked.get(
+            "http://addon:8098/health",
+            payload={"ok": True, "claude_version": "2.1.99", "mcp_servers": 7},
+        )
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert mock_config_entry.runtime_data.mcp_servers == []
+
+
+async def test_setup_tolerates_a_string_mcp_servers_field(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """A bare string must not be iterated into one-character server names."""
+    mock_config_entry.add_to_hass(hass)
+    with aioresponses() as mocked:
+        mocked.get(
+            "http://addon:8098/health",
+            payload={
+                "ok": True,
+                "claude_version": "2.1.99",
+                "mcp_servers": "weather",
+            },
+        )
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert mock_config_entry.runtime_data.mcp_servers == []

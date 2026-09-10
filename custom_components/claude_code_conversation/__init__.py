@@ -52,12 +52,20 @@ async def async_setup_entry(
     except PromptApiError as err:
         raise ConfigEntryNotReady(str(err)) from err
 
+    # /health comes from outside this process, so the value at this key could
+    # be anything. `isinstance(raw_servers, list)` guards the container, not
+    # just its elements: without it a non-list here (a bare string, a dict, an
+    # int) either fed garbage names into the picker or, for an int, raised
+    # TypeError and took the whole config entry down with it.
+    raw_servers = health.get("mcp_servers")
     entry.runtime_data = ClaudeCodeData(
         client=client,
         claude_version=health.get("claude_version", "unknown"),
-        mcp_servers=[
-            name for name in (health.get("mcp_servers") or []) if isinstance(name, str)
-        ],
+        mcp_servers=(
+            [name for name in raw_servers if isinstance(name, str)]
+            if isinstance(raw_servers, list)
+            else []
+        ),
     )
 
     await _async_check_restart_required(hass, health)
