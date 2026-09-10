@@ -49,9 +49,26 @@ test("buildArgs passes --strict-mcp-config so only composed servers load", () =>
     text: "hi", sessionId: "s1", model: "sonnet", systemPrompt: "sp", resume: false,
     mcpConfig: "/data/.claude/mcp-assist.json",
   });
+  assert.ok(args.includes("--strict-mcp-config"));
   const i = args.indexOf("--mcp-config");
   assert.equal(args[i + 1], "/data/.claude/mcp-assist.json");
-  assert.equal(args[i + 2], "--strict-mcp-config");
+  // The variadic must be the last thing in argv — see the next test.
+  assert.equal(args.length, i + 2);
+});
+
+test("the --mcp-config path list is the last thing in argv", () => {
+  // --mcp-config is variadic: it consumes tokens until the next --flag. If
+  // anything followed it, a future edit that put a flag there would see it
+  // silently swallowed as a config path — and a swallowed
+  // --strict-mcp-config fails OPEN, quietly restoring implicit MCP loading.
+  // Making the list terminal removes the failure mode instead of relying on
+  // the parser to terminate it correctly.
+  const args = buildArgs({
+    text: "hi", sessionId: "s1", model: "sonnet", systemPrompt: "sp", resume: false,
+    mcpConfig: "/base.json", mcpServerFiles: ["/d/a.json", "/d/b.json"],
+  });
+  assert.equal(args.indexOf("--mcp-config"), args.length - 4);
+  assert.ok(args.indexOf("--strict-mcp-config") < args.indexOf("--mcp-config"));
 });
 
 test("buildArgs appends one --mcp-config path per selected server", () => {
@@ -62,12 +79,10 @@ test("buildArgs appends one --mcp-config path per selected server", () => {
   });
   const i = args.indexOf("--mcp-config");
   assert.deepEqual(
-    args.slice(i + 1, i + 4),
+    args.slice(i + 1),
     ["/base.json", "/d/notes.json", "/d/weather.json"],
   );
-  // --mcp-config is variadic: it swallows tokens until the next --flag, so
-  // the flag that terminates the list has to be the very next argument.
-  assert.equal(args[i + 4], "--strict-mcp-config");
+  assert.ok(args.includes("--strict-mcp-config"));
 });
 
 test("buildArgs with no servers selected passes only the base config", () => {
@@ -76,8 +91,8 @@ test("buildArgs with no servers selected passes only the base config", () => {
     mcpConfig: "/base.json",
   });
   const i = args.indexOf("--mcp-config");
-  assert.equal(args[i + 1], "/base.json");
-  assert.equal(args[i + 2], "--strict-mcp-config");
+  assert.deepEqual(args.slice(i + 1), ["/base.json"]);
+  assert.ok(args.includes("--strict-mcp-config"));
 });
 ```
 
@@ -94,22 +109,34 @@ In `app/lib/claude-runner.js`, change the `buildArgs` signature and the `--mcp-c
 function buildArgs({ text, sessionId, model, systemPrompt, resume, mcpConfig, maxBudgetUsd, webAccess = false, effort = "", mcpServerFiles = [] }) {
 ```
 
-Replace the `"--mcp-config", mcpConfig,` line and the comment block above it (`app/lib/claude-runner.js:84-91`) with:
+Delete the `"--mcp-config", mcpConfig,` line and the comment block above it (`app/lib/claude-runner.js:84-91`). Add `--strict-mcp-config` in its place:
 
 ```js
-    // --mcp-config is variadic, so the base config plus one file per server
-    // the agent selected all belong to this one flag. Paths only: a JSON
-    // string here would put an MCP server's bearer token in `ps` output.
-    "--mcp-config", mcpConfig, ...mcpServerFiles,
     // Closed by construction. Without this, servers registered with
     // `claude mcp add --scope user` load into every Assist agent implicitly
     // — a grant nobody made per agent, on a surface that runs unattended for
     // anyone within earshot of a voice satellite. Extra servers now reach an
     // agent only by being composed into a file AND named by that agent's
-    // subentry. `--strict-mcp-config` must terminate the path list directly:
-    // an unvalidated path starting with "--" would otherwise swallow it.
+    // subentry.
     "--strict-mcp-config",
 ```
+
+Then move the MCP config to the **very end** of the returned array, after
+`--max-budget-usd`:
+
+```js
+    "--max-budget-usd", String(maxBudgetUsd),
+    // LAST, deliberately. --mcp-config is variadic: it consumes every
+    // following token until one starts with "-". Anything placed after it
+    // would be swallowed as a config path — and a swallowed
+    // --strict-mcp-config fails OPEN, silently restoring the implicit MCP
+    // loading this change exists to end. Keeping the list terminal means
+    // there is nothing left to swallow, so the guarantee does not depend on
+    // the argument parser behaving as documented. Paths only, never a JSON
+    // string: argv is world-readable via `ps`, and these files hold tokens.
+    // Do not append a flag below this line.
+    "--mcp-config", mcpConfig, ...mcpServerFiles,
+  ];
 
 Then fix the file header (`app/lib/claude-runner.js:10-14`), replacing the bullet about user-scope servers with:
 
@@ -172,11 +199,12 @@ test("runTurn passes a config path for each server the agent selected", async ()
   const args = argv();
   const i = args.indexOf("--mcp-config");
   // Sorted, so the argv is stable across turns regardless of selection order.
+  // The path list runs to the end of argv — nothing may follow it.
   assert.deepEqual(
-    args.slice(i + 2, i + 4),
+    args.slice(i + 2),
     [path.join(dir, "notes.json"), path.join(dir, "weather.json")],
   );
-  assert.equal(args[i + 4], "--strict-mcp-config");
+  assert.ok(args.includes("--strict-mcp-config"));
   assert.ok(!args.includes(path.join(dir, "unused.json")));
 });
 
@@ -191,10 +219,9 @@ test("runTurn drops a server name the add-on never composed", async () => {
 
   const args = argv();
   const i = args.indexOf("--mcp-config");
-  assert.equal(args[i + 2], path.join(dir, "weather.json"));
   // Dropped, not fatal: a stale name must not take the agent's Home
   // Assistant intent tools offline with it.
-  assert.equal(args[i + 3], "--strict-mcp-config");
+  assert.deepEqual(args.slice(i + 2), [path.join(dir, "weather.json")]);
 });
 
 test("runTurn ignores a composed file whose name could swallow a flag", async () => {
@@ -210,8 +237,7 @@ test("runTurn ignores a composed file whose name could swallow a flag", async ()
 
   const args = argv();
   const i = args.indexOf("--mcp-config");
-  assert.equal(args[i + 2], path.join(dir, "ok.json"));
-  assert.equal(args[i + 3], "--strict-mcp-config");
+  assert.deepEqual(args.slice(i + 2), [path.join(dir, "ok.json")]);
 });
 
 test("runTurn reaches only the base config when nothing is selected", async () => {
@@ -224,7 +250,8 @@ test("runTurn reaches only the base config when nothing is selected", async () =
 
   const args = argv();
   const i = args.indexOf("--mcp-config");
-  assert.equal(args[i + 2], "--strict-mcp-config");
+  // Base config only, and it ends the argv.
+  assert.equal(args.length, i + 2);
 });
 
 test("createRunner reports the composed server names, sorted", () => {
