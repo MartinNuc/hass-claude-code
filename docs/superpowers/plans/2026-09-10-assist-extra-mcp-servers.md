@@ -579,7 +579,14 @@ if [[ "${compose_shared}" == true ]]; then
       # here rather than trusted. claude-runner.js applies the same pattern.
       # Deliberately not echoed: it is unvalidated and may carry control
       # characters that would garble the log.
-      if [[ ! "${name}" =~ ^[A-Za-z0-9_-]{1,64}$ ]]; then
+      # Anchored to start with an alphanumeric or underscore, NOT a hyphen:
+      # "[A-Za-z0-9_-]" contains the hyphen, so a bare character-class pattern
+      # would happily accept "--strict-mcp-config" as a server name and create
+      # a file called "--strict-mcp-config.json" in the directory the runner
+      # scans. claude-runner.js refuses such a name a second time, but the
+      # side that CREATES files should not create that hazard in the first
+      # place.
+      if [[ ! "${name}" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$ ]]; then
         bashio::log.warning "Ignoring an MCP server whose name is not plain [A-Za-z0-9_-]."
         continue
       fi
