@@ -64,21 +64,35 @@ fi
 
 HA_AGENT_KEY="$(bashio::config 'ha_agent_key')"
 
-# `install -m 600` creates the file at its final restrictive mode *before* any
-# content lands in it, so the agent key never sits behind a umask-derived
-# (typically world-readable) mode even for an instant. `>` on an existing file
-# preserves its mode rather than reapplying the umask, so the jq writes below
-# never widen it.
-install -m 600 /dev/null /data/.claude/mcp.json
+# Servers the user defined for both surfaces, from the add-on's web terminal:
+#   cd /config && claude mcp add --scope project <name> ...
+# Remote Control gets all of them; it already has a shell and runs
+# --permission-mode auto, so this is not an escalation (§2, §7). The Assist
+# surface deliberately does NOT mirror this — 20-mcp-assist.sh composes them
+# one file per server and an agent reaches one only by selecting it.
+SHARED_MCP="/config/.mcp.json"
+SHARED_SERVERS='{}'
+if [[ -f "${SHARED_MCP}" ]]; then
+  if jq -e 'type == "object" and (.mcpServers | type == "object")' \
+      "${SHARED_MCP}" >/dev/null 2>&1; then
+    SHARED_SERVERS="$(jq -c '.mcpServers' "${SHARED_MCP}")"
+    if jq -e 'has("home-assistant")' <<<"${SHARED_SERVERS}" >/dev/null 2>&1; then
+      bashio::log.warning "A server named 'home-assistant' in ${SHARED_MCP} is shadowed by the add-on's own Vibecode Agent entry."
+    fi
+  else
+    bashio::log.error "${SHARED_MCP} is not valid MCP config JSON — no shared servers for Remote Control."
+  fi
+fi
 
+VIBECODE_SERVER='{}'
 if [[ -z "${HA_AGENT_KEY}" ]]; then
   # Not fatal. A failing cont-init script halts the whole container under
   # s6-overlay, which would take 20-mcp-assist.sh and 30-deploy-integration.sh
   # with it — so a user who only wants the Assist conversation agent, and never
   # installs the separate Vibecode Agent add-on, could not get that feature at
-  # all. Write a valid empty config instead: claude-daemon.js passes
-  # --mcp-config /data/.claude/mcp.json unconditionally and must not be pointed
-  # at a file that does not exist.
+  # all. Write a valid config instead: claude-daemon.js passes --mcp-config
+  # /data/.claude/mcp.json unconditionally and must not be pointed at a file
+  # that does not exist.
   bashio::log.warning "════════════════════════════════════════════════════"
   bashio::log.warning "ha_agent_key is not set, so the Vibecode Agent MCP"
   bashio::log.warning "server is unavailable. The Remote Control session"
@@ -87,15 +101,26 @@ if [[ -z "${HA_AGENT_KEY}" ]]; then
   bashio::log.warning "(The Assist conversation agent does not need this"
   bashio::log.warning "key — it uses its own MCP config.)"
   bashio::log.warning "════════════════════════════════════════════════════"
-  jq -n '{mcpServers: {}}' > /data/.claude/mcp.json
 else
   bashio::log.info "Writing HA MCP config (agent URL: ${HA_AGENT_URL})"
-
-  jq -n \
+  VIBECODE_SERVER="$(jq -n \
     --arg url "${HA_AGENT_URL}" \
     --arg key "${HA_AGENT_KEY}" \
-    '{mcpServers: {"home-assistant": {command: "npx", args: ["-y", "@coolver/home-assistant-mcp@latest"], env: {HA_AGENT_URL: $url, HA_AGENT_KEY: $key}}}}' \
-    > /data/.claude/mcp.json
+    '{"home-assistant": {command: "npx", args: ["-y", "@coolver/home-assistant-mcp@latest"], env: {HA_AGENT_URL: $url, HA_AGENT_KEY: $key}}}')"
 fi
+
+# `install -m 600` creates the file at its final restrictive mode *before* any
+# content lands in it, so the agent key never sits behind a umask-derived
+# (typically world-readable) mode even for an instant. `>` on an existing file
+# preserves its mode rather than reapplying the umask, so the jq write below
+# never widens it.
+install -m 600 /dev/null /data/.claude/mcp.json
+# `+` is right-biased, so the add-on's own entry survives a user-defined
+# server of the same name rather than being silently replaced by it.
+jq -n \
+  --argjson shared "${SHARED_SERVERS}" \
+  --argjson vibecode "${VIBECODE_SERVER}" \
+  '{mcpServers: ($shared + $vibecode)}' \
+  > /data/.claude/mcp.json
 
 bashio::log.info "Init complete."
