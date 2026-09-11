@@ -266,3 +266,63 @@ async def test_agent_with_web_access_forwards_it(hass: HomeAssistant) -> None:
         body = mocked.requests[("POST", URL(CONVERSE_URL))][-1].kwargs["json"]
 
     assert body["web_access"] is True
+
+
+async def test_agent_without_the_mcp_option_selects_nothing(
+    hass: HomeAssistant, agent_entry
+) -> None:
+    """An agent created before this option existed must stay closed.
+
+    The `agent_entry` fixture has no mcp_servers key, which is exactly the
+    shape of every subentry stored by an earlier version.
+    """
+    with aioresponses() as mocked:
+        entity_id = await _setup(hass, agent_entry, mocked)
+        mocked.post(
+            CONVERSE_URL,
+            payload={"text": "ok", "session_id": "s1", "is_error": False},
+        )
+        await conversation.async_converse(
+            hass, "hello", "conv-1", None, agent_id=entity_id
+        )
+        body = mocked.requests[("POST", URL(CONVERSE_URL))][-1].kwargs["json"]
+
+    assert body["mcp_servers"] == []
+
+
+async def test_agent_forwards_its_selected_mcp_servers(hass: HomeAssistant) -> None:
+    """A subentry's selection is what the turn asks the add-on for."""
+    from custom_components.claude_code_conversation.const import CONF_MCP_SERVERS
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Claude Code Agent",
+        data={CONF_BASE_URL: "http://addon:8098", CONF_TOKEN: "secret"},
+        subentries_data=[
+            ConfigSubentryData(
+                data={
+                    CONF_NAME: "Voice",
+                    CONF_MODEL: "haiku",
+                    CONF_PROMPT: "Be brief.",
+                    CONF_LLM_HASS_API: [llm.LLM_API_ASSIST],
+                    CONF_MCP_SERVERS: ["weather"],
+                },
+                subentry_type="conversation",
+                title="Voice",
+                unique_id=None,
+            )
+        ],
+    )
+
+    with aioresponses() as mocked:
+        entity_id = await _setup(hass, entry, mocked)
+        mocked.post(
+            CONVERSE_URL,
+            payload={"text": "ok", "session_id": "s1", "is_error": False},
+        )
+        await conversation.async_converse(
+            hass, "hello", "conv-1", None, agent_id=entity_id
+        )
+        body = mocked.requests[("POST", URL(CONVERSE_URL))][-1].kwargs["json"]
+
+    assert body["mcp_servers"] == ["weather"]

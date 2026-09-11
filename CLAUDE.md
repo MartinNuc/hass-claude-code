@@ -37,8 +37,10 @@ stay on the host.
 The two surfaces share a container and one set of Claude credentials and
 **nothing else**. Separate MCP configs, separate tool policy, separate
 processes. The Assist session runs with `--tools ""`, so by default it reaches
-nothing but HA's intent tools; web access and user-registered MCP servers are
-opt-in (§7). It can never reach a shell or your config files. Do not
+nothing but HA's intent tools; web access and extra MCP servers are opt-in
+per agent (§7). The built-in tool surface never includes a shell or file
+tools — but a selected MCP server runs whatever it runs, on the host, with
+whatever reach its own code has; §7 spells out that trade-off. Do not
 "simplify" this by merging the two configs.
 
 Design notes for the Assist surface:
@@ -137,13 +139,38 @@ default because reaching Core directly does not work: on a real HAOS install
 `homeassistant` resolves to the Supervisor network gateway and 8123 is refused
 outright, and the port is not 8123 on every install anyway.
 
-This file is passed with `--mcp-config` but *without* `--strict-mcp-config`, so
-servers the user registers with `claude mcp add --scope user` load alongside it
-(§7). There is no override and no user configuration on this path — a
-`ha_mcp_token`/`ha_url` pair existed briefly and was removed: its only observed
-use was a user pointing it at the Vibecode Agent (port 8099), which 404s and
-cost them the agent's tools while the working default sat unused. Do not
-reintroduce it speculatively. The same script probes the endpoint
+This file is passed with `--mcp-config` **and** `--strict-mcp-config`, so
+nothing loads implicitly — in particular not servers registered with `claude
+mcp add --scope user`, which live under the top-level `mcpServers` key of
+`/data/.claude/.claude.json` and used to reach every Assist agent without
+anyone choosing to grant them.
+
+**Extra servers, per agent.** The user defines them once from the web terminal
+with `cd /config && claude mcp add --scope project <name> ...`, which writes
+`/config/.mcp.json` (host: `/addon_configs/<slug>/.mcp.json`). At start,
+`20-mcp-assist.sh` composes each into its own mode-600
+`/data/.claude/mcp-assist.d/<name>.json`, and a turn is handed the paths for
+exactly the servers its subentry named. Defining a server grants nothing;
+naming it in an agent grants everything it exposes (§7). `10-setup.sh` merges
+the same definitions into the Remote Control config, where the Vibecode
+`home-assistant` entry wins any name collision. `ha-assist` and
+`home-assistant` are reserved and skipped with a log line.
+
+The whole design depends on multiple `--mcp-config <file> <file>` arguments
+MERGING rather than the last one replacing the others — otherwise an agent
+selecting any extra server would silently lose the `ha-assist` base config
+and control nothing. Verified empirically against claude 2.1.267: two minimal
+stdio MCP servers, each in its own `--mcp-config` file, each touching a
+marker file on spawn; one real `claude -p` run with both files plus
+`--strict-mcp-config` spawned BOTH servers. If a future Claude Code version
+changes this, this composition scheme breaks silently — re-verify before
+assuming it still holds.
+
+There is no override and no user configuration on the base Assist endpoint —
+a `ha_mcp_token`/`ha_url` pair existed briefly and was removed: its only
+observed use was a user pointing it at the Vibecode Agent (port 8099), which
+404s and cost them the agent's tools while the working default sat unused. Do
+not reintroduce it speculatively. The same script probes the endpoint
 once at start and reports the result in the log, because the failure mode is
 otherwise silent: no MCP server means the agent chats happily and controls
 nothing.
@@ -169,10 +196,19 @@ The complete set (`config.yaml`). Adding an option means touching `options:`,
 Four options total, and only `ha_agent_key` normally needs a value. Keep it
 that way: every option is a thing a user can get wrong.
 
+Extra MCP servers are deliberately **not** an option, and never should
+become one: their definitions carry credentials, an MCP server does not fit
+HA's add-on schema (no free-form dict type, so `env` and `headers` would
+flatten to `["KEY=value"]` lists), and every schema change risks stranding a
+saved value and stopping the add-on from booting — the failure this project
+shipped in 1.8.0. They live in `/config/.mcp.json` instead, managed with
+`claude mcp add --scope project`.
+
 Nothing else is configurable by the user. Tunables for the Assist path
 (`ASSIST_TIMEOUT_MS`, `ASSIST_MAX_BUDGET_USD`, `ASSIST_WORKSPACE`,
-`ASSIST_MCP_CONFIG`, `PROMPT_API_PORT`) are environment variables read by
-`lib/claude-runner.js` and `prompt-api.js`, intended for debugging.
+`ASSIST_MCP_CONFIG`, `ASSIST_MCP_SERVERS_DIR`, `PROMPT_API_PORT`) are
+environment variables read by `lib/claude-runner.js` and `prompt-api.js`,
+intended for debugging.
 
 ---
 
@@ -206,10 +242,18 @@ resolve that tension differently, and that asymmetry is the whole design.
     value only makes claude warn and fall back — but validated against
     `EFFORT_LEVELS` anyway so the argv never carries junk. Unset omits the
     flag, which is what agents predating the option keep doing.
-  - **User MCP servers**, registered with `claude mcp add --scope user` in the
-    web terminal. These load because `--strict-mcp-config` is deliberately NOT
-    passed — per `claude --help`, that flag is precisely what excludes
-    settings-configured servers.
+  - **Extra MCP servers**, per agent, from the subentry's `mcp_servers` key.
+    The runner resolves each name against the files `20-mcp-assist.sh`
+    composed at start and drops anything it does not recognise, logging it —
+    a stale name must not take an agent's Home Assistant intent tools offline
+    with it. Selecting a server grants that agent **every tool the server
+    exposes**: `--tools` is an allowlist over built-in tools only and does not
+    govern MCP tools, and `bypassPermissions` means nothing gates them at
+    runtime. Per-tool scoping via `--disallowed-tools` with
+    `mcp__<server>__<tool>` patterns is not implemented; if it is ever needed,
+    that is the mechanism. Servers are shared with the Remote Control session
+    by definition but never by grant — that surface gets all of them, this one
+    only what an agent named.
 
   The governing fact, and the reason code-running tools stay out permanently:
   **an Assist turn runs unattended.** There is no screen to show a permission
@@ -293,8 +337,11 @@ warm session.
 - [ ] HA tokens scoped; documented what they can and cannot do.
 - [ ] The Assist tool list is only ever `""` or the hardcoded `WEB_TOOLS`; no
       code-running tool reaches it, whatever the caller sends.
-- [ ] `--strict-mcp-config` stays off the Assist argv (user MCP servers depend
-      on it) and the two surfaces still keep separate `--mcp-config` files.
+- [ ] `--strict-mcp-config` stays ON the Assist argv, and the two surfaces
+      still keep separate `--mcp-config` files. An extra server reaches an
+      agent only via a composed file that agent's subentry named.
+- [ ] Composed MCP server files are mode 600, and no server URL, header or
+      env value is ever written to the log — only server names.
 - [ ] HA config repo is git-backed with a known-good baseline commit.
 - [ ] CAPTCHA/2FA/login flows are never automated by the agent.
 - [ ] Container cannot write outside its intended config/volume paths.

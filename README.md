@@ -120,20 +120,26 @@ By default the Assist agent can do exactly one thing: call Home Assistant's inte
 
 **Web search** is a checkbox on each agent. Turn it on and that agent can search and fetch the web. It makes every turn slower and more expensive, so it suits the chat panel better than a kitchen speaker — which is why it's per agent rather than global.
 
-**Extra MCP servers** are added from the add-on's Web UI terminal:
+**Extra MCP servers** are defined once from the add-on's Web UI terminal, then granted to individual agents.
 
 ```bash
-claude mcp add --scope user shopping-list -- npx -y your-mcp-server
-claude mcp list          # check it connects
+cd /config
+claude mcp add --transport http weather https://mcp.example.com/mcp \
+  --header "Authorization: Bearer sk-..."
+claude mcp list          # connects to each one and reports whether it works
 ```
 
-They're stored on the add-on's persistent volume, so they survive restarts, and every Assist agent picks them up alongside Home Assistant's own server.
+Then **restart the add-on**, and pick which agents may use it: Settings → Devices & Services → Claude Code Agent → your agent → Configure → **Extra MCP servers**. An agent with nothing selected reaches only your Home Assistant entities, exactly as before.
 
-> **Before you add either**, note what an Assist turn actually is: it runs **unattended**, and it's invocable by anyone who can talk to a voice satellite — guests, children, a TV playing audio. There's no permission prompt, because there's no screen to show one on. So an MCP server that sends email, spends money or unlocks a door becomes reachable by speech. That is fine if you meant it and a nasty surprise if you didn't.
->
-> Shell, file and code-running tools are never available to the Assist agent, whatever you configure. That limit isn't adjustable.
+Servers defined this way are also available to the Remote Control session, which gets all of them.
 
-Servers added this way are also visible to the Remote Control session, and vice versa — it shares the same config and can run `claude mcp add` itself.
+> **Selecting a server grants that agent every tool the server exposes.** There is no per-tool control. Before you tick one, note what an Assist turn actually is: it runs **unattended**, and it's invocable by anyone who can talk to a voice satellite — guests, children, a TV playing audio. There's no permission prompt, because there's no screen to show one on. So an MCP server that sends email, spends money or unlocks a door becomes reachable by speech. That is fine if you meant it and a nasty surprise if you didn't.
+
+> Each server also adds connection time and its tool descriptions to **every** turn for the agents that select it. A slow server can push turns past the add-on's 60-second limit.
+
+`/config/.mcp.json` holds whatever credentials your servers need. It lives in `/addon_configs/<slug>/` and is included in Home Assistant backups. The add-on tightens it to mode 600 at every start; `claude mcp add` creates it more permissively, so it can sit world-readable between adding a server and your next add-on restart.
+
+If you previously used `claude mcp add --scope user`, those servers no longer reach Assist agents — re-add them with `cd /config` and `--scope project` as above, then remove the old registration with `claude mcp remove --scope user <name>` so the server is not defined twice. A `--scope user` server that is never removed keeps reaching your Remote Control session, which is harmless, but it means the same server now lives in two places.
 
 ### Step 6 — Point a pipeline at it
 

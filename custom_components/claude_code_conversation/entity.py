@@ -9,14 +9,14 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import Entity
 
-from . import ClaudeCodeConfigEntry
+from . import ClaudeCodeConfigEntry, sanitize_mcp_servers
 from .client import (
     PromptApiAuthError,
     PromptApiBusyError,
     PromptApiError,
     PromptApiTimeoutError,
 )
-from .const import CONF_EFFORT, CONF_WEB_ACCESS, DOMAIN, LOGGER
+from .const import CONF_EFFORT, CONF_MCP_SERVERS, CONF_WEB_ACCESS, DOMAIN, LOGGER
 
 
 class ClaudeCodeBaseEntity(Entity):
@@ -72,6 +72,14 @@ class ClaudeCodeBaseEntity(Entity):
                 # all, and they must stay closed rather than inherit it.
                 web_access=bool(self.subentry.data.get(CONF_WEB_ACCESS, False)),
                 effort=self.subentry.data.get(CONF_EFFORT) or "",
+                # Agents created before this option existed have no key at
+                # all, and they must select nothing rather than inherit. The
+                # source is this subentry's own stored data rather than the
+                # network, but a non-list still has to be guarded the same
+                # way — see sanitize_mcp_servers.
+                mcp_servers=sanitize_mcp_servers(
+                    self.subentry.data.get(CONF_MCP_SERVERS)
+                ),
             )
         except PromptApiAuthError as err:
             # Must come first: PromptApiAuthError subclasses PromptApiError, so

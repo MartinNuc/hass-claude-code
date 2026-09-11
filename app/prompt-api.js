@@ -85,7 +85,7 @@ function readBody(req, { limitBytes = 1024 * 1024, timeoutMs = DEFAULT_BODY_TIME
 
 function createApp({
   runTurn, token, claudeVersion, integrationVersion = "unknown",
-  maxConcurrent = 2, bodyTimeoutMs = DEFAULT_BODY_TIMEOUT_MS,
+  maxConcurrent = 2, bodyTimeoutMs = DEFAULT_BODY_TIMEOUT_MS, mcpServers = [],
 }) {
   let inFlight = 0;
 
@@ -114,6 +114,10 @@ function createApp({
         // What this image ships. The integration compares it against its own
         // version to notice that Home Assistant has not reloaded it yet.
         integration_version: integrationVersion,
+        // What this agent's subentry may choose from. Composed at container
+        // start, so a server the user just added appears here only after an
+        // add-on restart.
+        mcp_servers: mcpServers,
       });
     }
 
@@ -139,7 +143,7 @@ function createApp({
       return json(res, 400, { error: "invalid_json" });
     }
 
-    const { text, conversation_id: conversationId, model, system_prompt: systemPrompt, web_access: webAccess, effort } = body;
+    const { text, conversation_id: conversationId, model, system_prompt: systemPrompt, web_access: webAccess, effort, mcp_servers: requestedMcpServers } = body;
     if (typeof text !== "string" || !text
       || typeof conversationId !== "string" || !conversationId
       || typeof model !== "string" || !model) {
@@ -167,6 +171,12 @@ function createApp({
         // The runner validates against its own list; a non-string here just
         // becomes "", which means "omit the flag and use claude's default".
         effort: typeof effort === "string" ? effort : "",
+        // Anything that is not an array of strings means no extra servers.
+        // An older integration that never sends the field, or a malformed
+        // value, must fail closed rather than widen the tool surface.
+        mcpServers: Array.isArray(requestedMcpServers)
+          ? requestedMcpServers.filter((name) => typeof name === "string")
+          : [],
       });
       return json(res, 200, {
         text: result.text,
@@ -212,11 +222,12 @@ function detectClaudeVersion() {
 
 function main() {
   const token = fs.readFileSync(TOKEN_FILE, "utf8").trim();
-  const { runTurn } = createRunner();
+  const { runTurn, availableMcpServers } = createRunner();
   const server = createApp({
     runTurn, token,
     claudeVersion: detectClaudeVersion(),
     integrationVersion: detectIntegrationVersion(),
+    mcpServers: availableMcpServers,
   });
   server.listen(PORT, () => console.log(`[prompt-api] listening on :${PORT}`));
 }

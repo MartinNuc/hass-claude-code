@@ -78,6 +78,7 @@ class PromptApiClient:
         system_prompt: str,
         web_access: bool = False,
         effort: str = "",
+        mcp_servers: list[str] | None = None,
     ) -> ConverseResult:
         """Run one turn through `claude -p` in the add-on."""
         payload = {
@@ -91,6 +92,10 @@ class PromptApiClient:
             # Empty means "let Claude Code decide", which the add-on turns into
             # an omitted flag rather than a default of its own choosing.
             "effort": effort,
+            # Names only. The add-on resolves each to a config file it
+            # composed itself and ignores anything it does not recognise, so a
+            # stale selection degrades the turn rather than failing it.
+            "mcp_servers": mcp_servers or [],
         }
         try:
             async with self._session.post(

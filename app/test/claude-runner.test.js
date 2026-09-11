@@ -46,15 +46,58 @@ test("buildArgs closes the tool surface by default", () => {
   assert.equal(args[args.indexOf("--system-prompt") + 1], "sp");
 });
 
-test("buildArgs omits --strict-mcp-config so user-registered MCP servers load", () => {
-  // Deliberate, not an oversight: that flag is exactly what excludes servers
-  // added with `claude mcp add --scope user`, which is how a user extends the
-  // Assist agent from the add-on's web terminal.
+test("buildArgs passes --strict-mcp-config so only composed servers load", () => {
+  // Deliberate reversal. Without this flag, servers registered with
+  // `claude mcp add --scope user` load implicitly into every Assist agent,
+  // which is a grant nobody made per agent. Selection is now explicit.
   const args = buildArgs({
     text: "hi", sessionId: "s1", model: "sonnet", systemPrompt: "sp", resume: false,
+    mcpConfig: "/data/.claude/mcp-assist.json",
   });
-  assert.ok(!args.includes("--strict-mcp-config"));
-  assert.ok(args.includes("--mcp-config"));
+  assert.ok(args.includes("--strict-mcp-config"));
+  const i = args.indexOf("--mcp-config");
+  assert.equal(args[i + 1], "/data/.claude/mcp-assist.json");
+  // The variadic must be the last thing in argv — see the next test.
+  assert.equal(args.length, i + 2);
+});
+
+test("the --mcp-config path list is the last thing in argv", () => {
+  // --mcp-config is variadic: it consumes tokens until the next --flag. If
+  // anything followed it, a future edit that put a flag there would see it
+  // silently swallowed as a config path — and a swallowed
+  // --strict-mcp-config fails OPEN, quietly restoring implicit MCP loading.
+  // Making the list terminal removes the failure mode instead of relying on
+  // the parser to terminate it correctly.
+  const args = buildArgs({
+    text: "hi", sessionId: "s1", model: "sonnet", systemPrompt: "sp", resume: false,
+    mcpConfig: "/base.json", mcpServerFiles: ["/d/a.json", "/d/b.json"],
+  });
+  assert.equal(args.indexOf("--mcp-config"), args.length - 4);
+  assert.ok(args.indexOf("--strict-mcp-config") < args.indexOf("--mcp-config"));
+});
+
+test("buildArgs appends one --mcp-config path per selected server", () => {
+  const args = buildArgs({
+    text: "hi", sessionId: "s1", model: "sonnet", systemPrompt: "sp", resume: false,
+    mcpConfig: "/base.json",
+    mcpServerFiles: ["/d/notes.json", "/d/weather.json"],
+  });
+  const i = args.indexOf("--mcp-config");
+  assert.deepEqual(
+    args.slice(i + 1),
+    ["/base.json", "/d/notes.json", "/d/weather.json"],
+  );
+  assert.ok(args.includes("--strict-mcp-config"));
+});
+
+test("buildArgs with no servers selected passes only the base config", () => {
+  const args = buildArgs({
+    text: "hi", sessionId: "s1", model: "sonnet", systemPrompt: "sp", resume: false,
+    mcpConfig: "/base.json",
+  });
+  const i = args.indexOf("--mcp-config");
+  assert.deepEqual(args.slice(i + 1), ["/base.json"]);
+  assert.ok(args.includes("--strict-mcp-config"));
 });
 
 test("buildArgs opens web tools only when the agent asks for them", () => {
@@ -289,4 +332,96 @@ test("runTurn throws on unparseable output", async () => {
     runner.runTurn({ text: "hi", conversationId: "c1", model: "sonnet", systemPrompt: "sp" }),
     (err) => err instanceof ClaudeError && err.code === "failed",
   );
+});
+
+function serversDirWith(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcpd-"));
+  for (const [name, body] of Object.entries(files)) {
+    fs.writeFileSync(path.join(dir, name), body);
+  }
+  return dir;
+}
+
+test("runTurn passes a config path for each server the agent selected", async () => {
+  const dir = serversDirWith({
+    "weather.json": "{}", "notes.json": "{}", "unused.json": "{}",
+  });
+  const { runner, argv } = runnerWith("success", { mcpServersDir: dir });
+
+  await runner.runTurn({
+    text: "hi", conversationId: "c1", model: "sonnet", systemPrompt: "sp",
+    mcpServers: ["weather", "notes"],
+  });
+
+  const args = argv();
+  const i = args.indexOf("--mcp-config");
+  // Sorted, so the argv is stable across turns regardless of selection order.
+  // The path list runs to the end of argv — nothing may follow it.
+  assert.deepEqual(
+    args.slice(i + 2),
+    [path.join(dir, "notes.json"), path.join(dir, "weather.json")],
+  );
+  assert.ok(args.includes("--strict-mcp-config"));
+  assert.ok(!args.includes(path.join(dir, "unused.json")));
+});
+
+test("runTurn drops a server name the add-on never composed", async () => {
+  const dir = serversDirWith({ "weather.json": "{}" });
+  const { runner, argv } = runnerWith("success", { mcpServersDir: dir });
+
+  await runner.runTurn({
+    text: "hi", conversationId: "c1", model: "sonnet", systemPrompt: "sp",
+    mcpServers: ["weather", "deleted-last-week"],
+  });
+
+  const args = argv();
+  const i = args.indexOf("--mcp-config");
+  // Dropped, not fatal: a stale name must not take the agent's Home
+  // Assistant intent tools offline with it.
+  assert.deepEqual(args.slice(i + 2), [path.join(dir, "weather.json")]);
+});
+
+test("runTurn ignores a composed file whose name could swallow a flag", async () => {
+  // --mcp-config is variadic. A file called "--strict-mcp-config.json" would
+  // otherwise become a path that eats the flag terminating the list.
+  const dir = serversDirWith({ "--strict-mcp-config.json": "{}", "ok.json": "{}" });
+  const { runner, argv } = runnerWith("success", { mcpServersDir: dir });
+
+  await runner.runTurn({
+    text: "hi", conversationId: "c1", model: "sonnet", systemPrompt: "sp",
+    mcpServers: ["--strict-mcp-config", "ok"],
+  });
+
+  const args = argv();
+  const i = args.indexOf("--mcp-config");
+  assert.deepEqual(args.slice(i + 2), [path.join(dir, "ok.json")]);
+});
+
+test("runTurn reaches only the base config when nothing is selected", async () => {
+  const dir = serversDirWith({ "weather.json": "{}" });
+  const { runner, argv } = runnerWith("success", { mcpServersDir: dir });
+
+  await runner.runTurn({
+    text: "hi", conversationId: "c1", model: "sonnet", systemPrompt: "sp",
+  });
+
+  const args = argv();
+  const i = args.indexOf("--mcp-config");
+  // Base config only, and it ends the argv.
+  assert.equal(args.length, i + 2);
+});
+
+test("createRunner reports the composed server names, sorted", () => {
+  const dir = serversDirWith({
+    "weather.json": "{}", "notes.json": "{}", "not-json.txt": "x", "--bad.json": "{}",
+  });
+  const { availableMcpServers } = createRunner({ claudeBin: FAKE, mcpServersDir: dir });
+  assert.deepEqual(availableMcpServers, ["notes", "weather"]);
+});
+
+test("createRunner tolerates a missing servers directory", () => {
+  const { availableMcpServers } = createRunner({
+    claudeBin: FAKE, mcpServersDir: "/nonexistent/mcp-assist.d",
+  });
+  assert.deepEqual(availableMcpServers, []);
 });

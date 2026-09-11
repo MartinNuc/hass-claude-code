@@ -27,10 +27,12 @@ from homeassistant.helpers.selector import (
     TemplateSelector,
 )
 
+from . import sanitize_mcp_servers
 from .client import PromptApiAuthError, PromptApiClient, PromptApiError
 from .const import (
     CONF_BASE_URL,
     CONF_EFFORT,
+    CONF_MCP_SERVERS,
     CONF_NAME,
     CONF_TOKEN,
     CONF_WEB_ACCESS,
@@ -215,52 +217,74 @@ class ConversationSubentryFlowHandler(ConfigSubentryFlow):
                 data=data,
             )
 
-        return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_NAME,
-                        description={
-                            "suggested_value": self.options.get(
-                                CONF_NAME, "Claude"
-                            )
-                        },
-                    ): str,
-                    vol.Required(
-                        CONF_MODEL,
-                        default=self.options.get(CONF_MODEL, RECOMMENDED_MODEL),
-                    ): SelectSelector(
-                        SelectSelectorConfig(
-                            options=MODELS,
-                            mode=SelectSelectorMode.DROPDOWN,
-                            custom_value=True,
-                        )
-                    ),
-                    vol.Optional(
-                        CONF_EFFORT,
-                        description={
-                            "suggested_value": self.options.get(CONF_EFFORT)
-                        },
-                    ): SelectSelector(
-                        SelectSelectorConfig(
-                            options=EFFORT_LEVELS,
-                            mode=SelectSelectorMode.DROPDOWN,
-                        )
-                    ),
-                    vol.Optional(
-                        CONF_PROMPT,
-                        description={
-                            "suggested_value": self.options.get(
-                                CONF_PROMPT,
-                                RECOMMENDED_CONVERSATION_OPTIONS[CONF_PROMPT],
-                            )
-                        },
-                    ): TemplateSelector(),
-                    vol.Required(
-                        CONF_WEB_ACCESS,
-                        default=self.options.get(CONF_WEB_ACCESS, False),
-                    ): bool,
-                }
+        schema: dict[Any, Any] = {
+            vol.Required(
+                CONF_NAME,
+                description={"suggested_value": self.options.get(CONF_NAME, "Claude")},
+            ): str,
+            vol.Required(
+                CONF_MODEL,
+                default=self.options.get(CONF_MODEL, RECOMMENDED_MODEL),
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=MODELS,
+                    mode=SelectSelectorMode.DROPDOWN,
+                    custom_value=True,
+                )
             ),
-        )
+            vol.Optional(
+                CONF_EFFORT,
+                description={"suggested_value": self.options.get(CONF_EFFORT)},
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=EFFORT_LEVELS,
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional(
+                CONF_PROMPT,
+                description={
+                    "suggested_value": self.options.get(
+                        CONF_PROMPT, RECOMMENDED_CONVERSATION_OPTIONS[CONF_PROMPT]
+                    )
+                },
+            ): TemplateSelector(),
+            vol.Required(
+                CONF_WEB_ACCESS,
+                default=self.options.get(CONF_WEB_ACCESS, False),
+            ): bool,
+        }
+
+        # The entry is loaded whenever a subentry flow can run, but read
+        # defensively: an unloaded entry has no runtime_data at all.
+        runtime = getattr(self._get_entry(), "runtime_data", None)
+        available = list(runtime.mcp_servers) if runtime else []
+        if runtime is not None:
+            # `runtime.mcp_servers` is only ever refreshed by a full entry
+            # reload (restarting the HA integration, not the add-on), so a
+            # server added in the terminal since setup would otherwise never
+            # appear here no matter how many times the user reopens this
+            # form. Re-fetch live and prefer that; fall back to the cached
+            # value when the add-on is unreachable so the form still renders
+            # and the user can still edit the agent's name or model.
+            try:
+                health = await runtime.client.async_health()
+            except PromptApiError:
+                pass
+            else:
+                available = sanitize_mcp_servers(health.get("mcp_servers"))
+        stored = sanitize_mcp_servers(self.options.get(CONF_MCP_SERVERS))
+        # A stored name the add-on no longer reports still has to appear, or
+        # the selector rejects the saved value and the user can never clear
+        # it. Union, not just what the add-on currently has.
+        choices = sorted(set(available) | set(stored))
+        if choices:
+            schema[vol.Optional(CONF_MCP_SERVERS, default=stored)] = SelectSelector(
+                SelectSelectorConfig(
+                    options=choices,
+                    multiple=True,
+                    mode=SelectSelectorMode.LIST,
+                )
+            )
+
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))

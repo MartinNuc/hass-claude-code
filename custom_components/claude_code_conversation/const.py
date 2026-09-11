@@ -13,6 +13,7 @@ CONF_TOKEN = "token"
 CONF_NAME = "name"
 CONF_WEB_ACCESS = "web_access"
 CONF_EFFORT = "effort"
+CONF_MCP_SERVERS = "mcp_servers"
 
 # Accepted by `claude --effort`. Left unset the flag is not passed at all and
 # Claude Code's own default applies, which is what agents created before this
@@ -41,4 +42,8 @@ RECOMMENDED_CONVERSATION_OPTIONS = {
     # who can speak to a voice satellite, so every capability here is opt-in
     # per agent — you may want it in the chat panel and not in the kitchen.
     CONF_WEB_ACCESS: False,
+    # Nothing selected. Defining a server does not grant it: an agent reaches
+    # one only by naming it here, because selecting a server grants every tool
+    # that server exposes to an unattended, voice-triggered turn.
+    CONF_MCP_SERVERS: [],
 }

@@ -27,9 +27,29 @@ class ClaudeCodeData:
 
     client: PromptApiClient
     claude_version: str
+    # Names the add-on composed at container start. The subentry flow offers
+    # these as choices; an older add-on reports nothing, which means none.
+    mcp_servers: list[str]
 
 
 type ClaudeCodeConfigEntry = ConfigEntry[ClaudeCodeData]
+
+
+def sanitize_mcp_servers(raw: Any) -> list[str]:
+    """Return `raw` as a list of str server names, or `[]` for anything else.
+
+    `/health`'s `mcp_servers` key comes from outside this process, so it could
+    be anything: a bare string, a dict, an int. `isinstance(raw, list)` guards
+    the CONTAINER, not just its elements — without it a non-list either feeds
+    garbage names into the picker (iterating a string yields one-character
+    names) or, for an int, raises TypeError. Shared by entry setup, the
+    subentry flow's live re-fetch (config_flow.py), and the turn handler
+    reading the stored selection back (entity.py) — the exact same defect was
+    fixed here first and then found again in both other places.
+    """
+    if not isinstance(raw, list):
+        return []
+    return [name for name in raw if isinstance(name, str)]
 
 
 async def async_setup_entry(
@@ -50,7 +70,9 @@ async def async_setup_entry(
         raise ConfigEntryNotReady(str(err)) from err
 
     entry.runtime_data = ClaudeCodeData(
-        client=client, claude_version=health.get("claude_version", "unknown")
+        client=client,
+        claude_version=health.get("claude_version", "unknown"),
+        mcp_servers=sanitize_mcp_servers(health.get("mcp_servers")),
     )
 
     await _async_check_restart_required(hass, health)

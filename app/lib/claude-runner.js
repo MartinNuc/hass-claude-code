@@ -8,14 +8,16 @@
 //
 // Two capabilities can be added on top, both off unless asked for:
 //   * web access, per agent, via WEB_TOOLS below;
-//   * MCP servers the user registered with `claude mcp add --scope user`,
-//     which are picked up because --strict-mcp-config is deliberately NOT
-//     passed (that flag is exactly what excludes settings-configured servers).
+//   * extra MCP servers, per agent, selected by name from the set the add-on
+//     composed at start from /config/.mcp.json. --strict-mcp-config means
+//     nothing else can load.
 //
 // Everything here runs unattended: an Assist turn has no human to answer a
 // permission prompt, and it is invocable by anyone who can speak to a voice
 // satellite. That is why the code-running tools stay out permanently.
 
+const fs = require("node:fs");
+const path = require("node:path");
 const { spawn } = require("child_process");
 const { sessionIdFor, SessionTracker } = require("./session-map.js");
 
@@ -31,6 +33,37 @@ const WEB_TOOLS = "WebSearch,WebFetch";
 // which leaves claude's own default in charge — the behaviour every agent had
 // before this option existed.
 const EFFORT_LEVELS = new Set(["low", "medium", "high", "xhigh", "max"]);
+
+// One file per shared MCP server, composed by 20-mcp-assist.sh at container
+// start, each mode 600 because it may carry a bearer token.
+const SERVERS_DIR = process.env.ASSIST_MCP_SERVERS_DIR || "/data/.claude/mcp-assist.d";
+
+// Must stay in step with the filter 20-mcp-assist.sh applies when composing.
+// A name from a request body becomes a file path, so anything outside this
+// shape is refused rather than joined onto a directory — and a name starting
+// with "--" would additionally swallow the flag terminating --mcp-config.
+const SERVER_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+// Read once at construction: the directory is written by cont-init and cannot
+// change while the container runs, so re-reading it per turn would buy
+// nothing. A server added later appears after an add-on restart, which is
+// what the README tells the user to do.
+function loadServerFiles(dir) {
+  let entries;
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return new Map(); // no shared servers configured — the normal case
+  }
+  const files = new Map();
+  for (const entry of entries) {
+    if (!entry.endsWith(".json")) continue;
+    const name = entry.slice(0, -".json".length);
+    if (!SERVER_NAME_RE.test(name) || name.startsWith("-")) continue;
+    files.set(name, path.join(dir, entry));
+  }
+  return files;
+}
 
 const RESUME_MISSING_RE = /No conversation found with session ID/i;
 const SESSION_IN_USE_RE = /Session ID .* is already in use/i;
@@ -62,7 +95,7 @@ class ClaudeError extends Error {
   }
 }
 
-function buildArgs({ text, sessionId, model, systemPrompt, resume, mcpConfig, maxBudgetUsd, webAccess = false, effort = "" }) {
+function buildArgs({ text, sessionId, model, systemPrompt, resume, mcpConfig, maxBudgetUsd, webAccess = false, effort = "", mcpServerFiles = [] }) {
   return [
     ...(EFFORT_LEVELS.has(effort) ? ["--effort", effort] : []),
     "-p", text,
@@ -81,18 +114,28 @@ function buildArgs({ text, sessionId, model, systemPrompt, resume, mcpConfig, ma
     // a new session and a fresh snapshot), so a stale clock or a just-exposed
     // entity self-corrects within minutes. Acceptable, but not obvious.
     "--system-prompt-snapshot", "on",
-    "--mcp-config", mcpConfig,
-    // NOT --strict-mcp-config. That flag excludes MCP servers configured
-    // through settings, and leaving it off is what lets a user register extra
-    // servers from the add-on's web terminal with `claude mcp add --scope
-    // user` and have the Assist agent see them next to Home Assistant's own.
-    // The trade is real and documented in CLAUDE.md §7: any server added that
-    // way is reachable by voice, unattended.
     "--tools", webAccess ? WEB_TOOLS : "",
     "--permission-mode", "bypassPermissions",
     "--setting-sources", "",
     "--disable-slash-commands",
     "--max-budget-usd", String(maxBudgetUsd),
+    // Closed by construction. Without this, servers registered with
+    // `claude mcp add --scope user` load into every Assist agent implicitly
+    // — a grant nobody made per agent, on a surface that runs unattended for
+    // anyone within earshot of a voice satellite. Extra servers now reach an
+    // agent only by being composed into a file AND named by that agent's
+    // subentry.
+    "--strict-mcp-config",
+    // LAST, deliberately. --mcp-config is variadic: it consumes every
+    // following token until one starts with "-". Anything placed after it
+    // would be swallowed as a config path — and a swallowed
+    // --strict-mcp-config fails OPEN, silently restoring the implicit MCP
+    // loading this change exists to end. Keeping the list terminal means
+    // there is nothing left to swallow, so the guarantee does not depend on
+    // the argument parser behaving as documented. Paths only, never a JSON
+    // string: argv is world-readable via `ps`, and these files hold tokens.
+    // Do not append a flag below this line.
+    "--mcp-config", mcpConfig, ...mcpServerFiles,
   ];
 }
 
@@ -105,8 +148,26 @@ function createRunner({
   mcpConfig = process.env.ASSIST_MCP_CONFIG || "/data/.claude/mcp-assist.json",
   maxBudgetUsd = process.env.ASSIST_MAX_BUDGET_USD || "0.50",
   env = {},
+  mcpServersDir = SERVERS_DIR,
 } = {}) {
   const extraEnv = () => (typeof env === "function" ? env() : env);
+  const serverFiles = loadServerFiles(mcpServersDir);
+
+  // Names come from a config subentry, which can name a server the user has
+  // since removed. Drop those and answer anyway: losing a weather lookup is
+  // a far better outcome than losing the agent's Home Assistant intent tools.
+  function resolveServerFiles(names) {
+    const paths = new Set();
+    for (const name of names) {
+      const file = serverFiles.get(name);
+      if (!file) {
+        console.error(`[prompt-api] agent requested unknown MCP server "${name}" — ignoring`);
+        continue;
+      }
+      paths.add(file);
+    }
+    return [...paths].sort(); // stable argv regardless of selection order
+  }
 
   function spawnOnce(args) {
     return new Promise((resolve, reject) => {
@@ -201,9 +262,9 @@ function createRunner({
     });
   }
 
-  async function runTurn({ text, conversationId, model, systemPrompt, webAccess = false, effort = "" }) {
+  async function runTurn({ text, conversationId, model, systemPrompt, webAccess = false, effort = "", mcpServers = [] }) {
     const sessionId = sessionIdFor(conversationId);
-    const base = { text, sessionId, model, systemPrompt, mcpConfig, maxBudgetUsd, webAccess, effort };
+    const base = { text, sessionId, model, systemPrompt, mcpConfig, maxBudgetUsd, webAccess, effort, mcpServerFiles: resolveServerFiles(mcpServers) };
     let resume = tracker.isKnown(sessionId);
 
     let envelope;
@@ -230,7 +291,7 @@ function createRunner({
     };
   }
 
-  return { runTurn };
+  return { runTurn, availableMcpServers: [...serverFiles.keys()].sort() };
 }
 
 module.exports = { buildArgs, createRunner, ClaudeError, EFFORT_LEVELS };
