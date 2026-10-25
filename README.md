@@ -192,4 +192,6 @@ Watch your usage at [claude.ai](https://claude.ai). Stop the add-on when you're 
 
 **"Sorry, the Claude add-on isn't responding"** — The integration can't reach the add-on. Check the add-on is running, then look in the HA log for a `Prompt API call failed:` line, which names the underlying cause.
 
+**Something broke without you changing anything** — Claude Code updates itself in the background and keeps the update across restarts. The add-on log names the version at start (`Claude Code 2.1.x (self-updated; ...)`); a new CLI release is worth suspecting, and worth reporting as an issue here.
+
 More detail, including the exact `curl` commands to test each hop, is in [`docs/ASSIST_DEBUGGING.md`](docs/ASSIST_DEBUGGING.md).

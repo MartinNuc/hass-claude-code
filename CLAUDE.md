@@ -63,13 +63,24 @@ and if one has to change, change it here first.
   interactive and happens once through the add-on's web terminal (see §8).
 - **Single trusted user.** No multi-tenancy, no per-user policy. The Remote
   Control session is as privileged as the person holding the Claude account.
+- **Claude Code updates itself, and the update persists.** The image ships
+  whatever version the installer fetched at build time; the CLI's own
+  background updater moves it forward from there, onto `/data/claude-cli`
+  (§9). It used to update into the container layer and revert on every
+  restart. The price: both surfaces run a CLI version nobody tested this
+  add-on against — the 2.1.261 root/`bypassPermissions` break (§7) arrived
+  exactly this way. Claims below of the form "verified against claude X" are
+  only that; re-check them when a CLI release changes MCP or flag handling.
+  Pinning instead (`DISABLE_AUTOUPDATER=1` plus a versioned install) was
+  considered and not chosen.
 
 ---
 
 ## 3. Hard requirements & non-negotiables
 
 1. **Remote Control needs Claude Code v2.1.80+.** The Dockerfile verifies the
-   installed version at build time and fails the build below that.
+   installed version at build time and fails the build below that. That
+   version is the floor: `05-claude-cli.sh` only ever moves forward from it.
 2. **Never bake secrets into the image.** OAuth token, HA tokens and the
    Vibecode agent key come from add-on options or the persistent volume at
    runtime only.
@@ -99,6 +110,7 @@ hass-claude-code/
   Dockerfile                 # builds the add-on image
   rootfs/etc/
     cont-init.d/
+      05-claude-cli.sh       # seed /data/claude-cli, point launcher at newest CLI
       10-setup.sh            # settings + Remote Control MCP config
       20-mcp-assist.sh       # Assist MCP config + endpoint probe
       25-prune-assist-sessions.sh  # delete transcripts older than 14 days
@@ -297,9 +309,22 @@ There is one path: the user's Claude Max/Pro subscription.
 
 ## 9. Supervision & lifecycle
 
-- `cont-init.d` runs once at container start, in numeric order: settings and
-  Remote Control MCP config, Assist MCP config and probe, transcript pruning,
-  integration deployment.
+- `cont-init.d` runs once at container start, in numeric order: CLI version
+  selection, settings and Remote Control MCP config, Assist MCP config and
+  probe, transcript pruning, integration deployment.
+- **CLI updates.** Supervisor recreates the container on every add-on restart
+  and host reboot, so nothing outside `/data` survives. The Dockerfile sets
+  `XDG_DATA_HOME`/`XDG_STATE_HOME`/`XDG_CACHE_HOME` under `/data/claude-cli`
+  (after the build-time install, which must stay in the image), and the
+  native installer and updater honour them. The launcher
+  `/root/.local/bin/claude` is not under XDG, so `05-claude-cli.sh` re-points
+  it every start at the newest version in `/data/claude-cli/share/claude/versions`
+  that answers `--version`, first copying the image's version in if it is
+  newer than everything there. It must remain a plain symlink into that
+  directory: Claude Code treats anything else as a custom launcher and stops
+  switching versions. Newest wins, so a deliberate `claude install <older>`
+  lasts only until the next restart. `/data/claude-cli` is in
+  `backup_exclude`; a restored backup is reseeded from the image.
 - Three s6 services then run in parallel: `claude`, `ttyd`, `prompt-api`. Each
   has a `finish` script that logs the exit code; s6 restarts them.
 - The Remote Control session is spawned through `node-pty` so `claude` sees a

@@ -63,6 +63,8 @@ you go looking for one in `entity.py`, its absence is deliberate, not a bug.
 | `/data/.claude/mcp-assist.json` | Assist-only MCP config, mode 600 |
 | `/data/assist-workspace` | cwd for every `claude -p` turn |
 | `/data/.claude/projects/-data-assist-workspace/` | **the session transcripts** (`*.jsonl`), one per HA conversation |
+| `/data/claude-cli/share/claude/versions/` | every installed `claude` version; `/root/.local/bin/claude` symlinks to the one in use |
+| `/etc/cont-init.d/05-claude-cli.sh` | picks the newest working CLI version at start, seeding it from the image |
 | `/etc/cont-init.d/20-mcp-assist.sh` | writes the MCP config, then probes the HA MCP endpoint |
 | `/etc/cont-init.d/25-prune-assist-sessions.sh` | deletes session transcripts older than 14 days |
 | `/etc/cont-init.d/30-deploy-integration.sh` | deploys the integration, writes `.addon.json` |
@@ -269,6 +271,15 @@ agent's subentry selected that server by name. If someone asks you to give it
 shell or file access "to make debugging easier", that removes the whole
 security model — say no and debug from this session instead, where you already
 have those tools.
+
+**The CLI version moves under you.** Claude Code updates itself in the
+background, and the update persists across restarts, so the binary an Assist
+turn runs may be newer than anything this add-on was tested with. When Assist
+breaks with no config change, run `claude --version` and look for the start-up
+log line `Claude Code <version> (self-updated; ...)` — a CLI release is a
+real suspect, and the 2.1.261 root/`bypassPermissions` refusal came that way.
+Each turn spawns whatever the symlink points at right then, so a mid-uptime
+update reaches Assist on the next turn without any restart.
 
 **Restarting HA is disruptive.** The user may be mid-conversation or relying on
 automations. Ask before suggesting it, and say why it is needed.

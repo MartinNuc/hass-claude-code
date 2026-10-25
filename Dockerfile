@@ -62,6 +62,17 @@ RUN CLAUDE_VERSION=$(claude --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' |
 # /data is the add-on's persistent volume (mounted by Supervisor)
 ENV CLAUDE_CONFIG_DIR="/data/.claude"
 
+# Claude Code's self-updates go here, so they survive the container being
+# recreated on every restart. Set only AFTER the install above: the build-time
+# copy must land in the image (/root/.local/share/claude), because /data is
+# shadowed by the volume at runtime. 05-claude-cli.sh seeds the volume from
+# that copy and points the launcher at the newest version. All three XDG dirs
+# move together so the updater never stages on one filesystem and renames
+# onto another. Excluded from backups in config.yaml (backup_exclude).
+ENV XDG_DATA_HOME="/data/claude-cli/share" \
+    XDG_STATE_HOME="/data/claude-cli/state" \
+    XDG_CACHE_HOME="/data/claude-cli/cache"
+
 # Copy rootfs overlay (s6 services, init scripts)
 COPY rootfs /
 
@@ -81,6 +92,7 @@ COPY docs/ASSIST_DEBUGGING.md /root/CLAUDE.md
 COPY custom_components /app/custom_components
 
 RUN chmod +x \
+    /etc/cont-init.d/05-claude-cli.sh \
     /etc/cont-init.d/10-setup.sh \
     /etc/cont-init.d/20-mcp-assist.sh \
     /etc/cont-init.d/25-prune-assist-sessions.sh \

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0
+
+**Claude Code updates now stick.** Claude Code updates itself in the background, but the add-on threw the update away on every restart and went back to the version it was installed with — so it kept updating, reverting and updating again. Updates are now kept on the add-on's storage, and the add-on starts the newest one each time. The add-on log shows which version is running.
+
+Nothing to do before or after updating. Downloaded versions are not included in Home Assistant backups; after a restore, the add-on starts from its built-in version and updates again on its own.
+
 ## 1.11.0
 
 **Restart Home Assistant after updating** — this release ships a new version of the integration, and Home Assistant only loads integrations at startup.
