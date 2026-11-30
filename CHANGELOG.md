@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.1
+
+**Restart Home Assistant after updating** so it picks up the integration's new icon.
+
+**Claude Code Agent has an icon.** The integration showed a blank placeholder under Settings → Devices & Services, and the add-on had no icon in the store. Both now show a Claude-style spark with a house in it.
+
+**About the Marketplace.** Home Assistant 2026.11 replaced HACS with the built-in Marketplace. This add-on was never installed through HACS and isn't in the Marketplace: the add-on still installs and updates its integration for you, so you have nothing to do.
+
 ## 1.12.0
 
 **Claude Code updates now stick.** Claude Code updates itself in the background, but the add-on threw the update away on every restart and went back to the version it was installed with — so it kept updating, reverting and updating again. Updates are now kept on the add-on's storage, and the add-on starts the newest one each time. The add-on log shows which version is running.

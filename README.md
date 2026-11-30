@@ -31,7 +31,7 @@ Both run in one container on your HA host, sharing one Claude login and nothing 
 
 [![Open your Home Assistant instance and show the add add-on repository dialog with a specific repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FMartinNuc%2Fhass-claude-code)
 
-Click the button above, then **Add**. Or do it by hand: **Settings → Add-ons → Add-on Store → ⋮ → Repositories**, paste `https://github.com/MartinNuc/hass-claude-code`.
+Click the button above, then **Add**. Or do it by hand: **Settings → Apps → Install app → ⋮ → Repositories**, paste `https://github.com/MartinNuc/hass-claude-code`. (Recent Home Assistant versions call add-ons *apps*; older ones show **Settings → Add-ons → Add-on Store**.)
 
 Find **Claude Code Agent** in the store, click **Install**, then **Start**.
 

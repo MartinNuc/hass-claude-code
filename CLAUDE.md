@@ -73,6 +73,14 @@ and if one has to change, change it here first.
   only that; re-check them when a CLI release changes MCP or flag handling.
   Pinning instead (`DISABLE_AUTOUPDATER=1` plus a versioned install) was
   considered and not chosen.
+- **The integration ships inside the add-on, not through the Marketplace.**
+  HA 2026.11 absorbed HACS as the built-in Marketplace. It refuses
+  repositories that contain an app, and a separate repo would bring back
+  version skew between the integration and the prompt API and lose the
+  `.addon.json` discovery file (§9). The integration folder still follows
+  Marketplace conventions: complete `translations/en.json`, no
+  `strings.json` (custom integrations are not translated on Lokalise), and
+  local `brand/` images, which must not be Anthropic or HA artwork.
 
 ---
 
@@ -107,6 +115,8 @@ hass-claude-code/
   config.yaml                # HA add-on manifest (options, ingress, maps)
   build.yaml                 # base images + OCI labels
   repository.yaml            # add-on repository metadata
+  icon.png                   # add-on store icon (128x128)
+  .github/workflows/hassfest.yaml  # hassfest validation of the integration
   Dockerfile                 # builds the add-on image
   rootfs/etc/
     cont-init.d/
@@ -128,6 +138,8 @@ hass-claude-code/
     lib/session-map.js       # HA conversation_id → stable Claude session UUID
     test/                    # node:test suites
   custom_components/claude_code_conversation/   # the HA integration
+    translations/en.json     # the only strings file — no strings.json
+    brand/icon.png, icon@2x.png   # local brand images (HA 2026.3+)
   tests/                     # pytest suites for the integration
   docs/ASSIST_DEBUGGING.md   # baked into the image as /root/CLAUDE.md
   docs/superpowers/          # historical plans and specs — do not edit
