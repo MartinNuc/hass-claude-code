@@ -5,10 +5,17 @@ set -euo pipefail
 # Deploy the custom integration into the user's HA config directory.
 #
 # The integration and the prompt API are two halves of one contract, so
-# shipping them together removes any chance of version skew. It also spares the
-# user a HACS install, and lets us hand the config flow a discovery file
-# containing this add-on's Supervisor hostname — which the integration running
-# inside HA Core cannot otherwise guess.
+# shipping them together removes any chance of version skew. It also lets us
+# hand the config flow a discovery file containing this add-on's Supervisor
+# hostname — which the integration running inside HA Core cannot otherwise
+# guess.
+#
+# This is also why the integration is not published to the Home Assistant
+# Marketplace (HACS's successor since 2026.11): the Marketplace refuses
+# repositories that contain an app, and a Marketplace install could neither
+# match the add-on's version nor write the discovery file. The integration
+# folder still follows the Marketplace layout — translations/en.json with no
+# strings.json, local brand/ icons — so HA renders it like any other.
 
 SRC="/app/custom_components/claude_code_conversation"
 DEST_DIR="/homeassistant/custom_components"
