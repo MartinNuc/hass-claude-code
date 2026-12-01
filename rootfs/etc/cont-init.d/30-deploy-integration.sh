@@ -73,3 +73,22 @@ jq -n \
   --arg token "${TOKEN}" \
   '{base_url: $url, token: $token}' \
   > "${DEST}/.addon.json"
+
+# Announce the same details through Supervisor discovery. Home Assistant hands
+# them to the integration's async_step_hassio straight away (and again on every
+# Core start), which repoints an existing entry at this add-on without a Core
+# restart, or offers a fresh install under "Discovered". .addon.json above stays
+# as the fallback for when this is unavailable.
+#
+# The payload carries the token, so it is built with jq and never logged; only
+# the outcome is. A failure here must not halt the container (CLAUDE.md §3.5).
+DISCOVERY_CONFIG="$(jq -n \
+  --arg host "$(hostname)" \
+  --arg token "${TOKEN}" \
+  '{host: $host, port: 8098, token: $token}')"
+if bashio::discovery "claude_code_conversation" "${DISCOVERY_CONFIG}" > /dev/null; then
+  bashio::log.info "Announced the prompt API to Home Assistant as $(hostname):8098."
+else
+  bashio::log.warning "Could not announce the prompt API through Supervisor discovery."
+  bashio::log.warning "The integration falls back to .addon.json; restart Home Assistant if it cannot connect."
+fi

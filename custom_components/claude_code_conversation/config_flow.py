@@ -20,6 +20,7 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_LLM_HASS_API, CONF_MODEL, CONF_PROMPT
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
@@ -69,6 +70,8 @@ class ClaudeCodeConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    _discovered: dict[str, str]
+
     @classmethod
     @callback
     def async_get_supported_subentry_types(
@@ -81,6 +84,17 @@ class ClaudeCodeConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Ask for (or confirm) the add-on's prompt API details."""
+        # One connection only. The manifest no longer says single_config_entry
+        # because HA aborts every discovery flow for such an integration once
+        # an entry exists — which would stop async_step_hassio from ever
+        # updating the entry it exists to update. The fixed unique ID enforces
+        # the same rule; the entry-count check covers an entry from 1.12.2 or
+        # older that has not been set up (and so given its unique ID) yet.
+        if self._async_current_entries(include_ignore=False):
+            return self.async_abort(reason="single_instance_allowed")
+        await self.async_set_unique_id(DOMAIN)
+        self._abort_if_unique_id_configured()
+
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -124,6 +138,69 @@ class ClaudeCodeConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             errors=errors,
         )
+
+    async def async_step_hassio(
+        self, discovery_info: HassioServiceInfo
+    ) -> ConfigFlowResult:
+        """Follow the add-on's own announcement, sent by Supervisor.
+
+        The add-on posts `{host, port, token}` on every start. Its hostname
+        depends on how it was installed and its token on its own /data, so this
+        is what keeps an existing entry pointed at the add-on that is actually
+        running. An existing entry is updated (and reloaded only if something
+        changed) without asking anyone; a fresh install gets a confirm card.
+
+        The unique ID is the domain, never `discovery_info.uuid`: when a
+        discovery message goes away (the add-on is uninstalled), Core deletes
+        any hassio-sourced entry whose unique ID equals that message's UUID —
+        and with it every agent the user configured.
+        """
+        config = discovery_info.config
+        host = config.get("host")
+        port = config.get("port")
+        token = config.get("token")
+        if not (isinstance(host, str) and host and isinstance(token, str) and token):
+            return self.async_abort(reason="invalid_discovery_info")
+        if not isinstance(port, int):
+            return self.async_abort(reason="invalid_discovery_info")
+
+        self._discovered = {CONF_BASE_URL: f"http://{host}:{port}", CONF_TOKEN: token}
+
+        # An entry from 1.12.2 or older that has never been set up since (it
+        # is disabled, say) still has no unique ID, so nothing below would
+        # match it and confirming would create a second connection. Claim it.
+        for entry in self._async_current_entries(include_ignore=False):
+            if entry.unique_id is None:
+                self.hass.config_entries.async_update_entry(entry, unique_id=DOMAIN)
+
+        await self.async_set_unique_id(DOMAIN)
+        self._abort_if_unique_id_configured(updates=self._discovered)
+        return await self.async_step_hassio_confirm()
+
+    async def async_step_hassio_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Confirm connecting to the add-on Supervisor discovered."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            client = PromptApiClient(
+                self._discovered[CONF_BASE_URL],
+                self._discovered[CONF_TOKEN],
+                async_get_clientsession(self.hass),
+            )
+            try:
+                await client.async_health()
+            except PromptApiAuthError:
+                errors["base"] = "invalid_auth"
+            except PromptApiError:
+                errors["base"] = "cannot_connect"
+            else:
+                return self.async_create_entry(
+                    title="Claude Code Agent", data=self._discovered
+                )
+
+        self._set_confirm_only()
+        return self.async_show_form(step_id="hassio_confirm", errors=errors)
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]

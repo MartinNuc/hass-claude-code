@@ -9,6 +9,10 @@
           "token": "Prompt API token"
         }
       },
+      "hassio_confirm": {
+        "title": "Claude Code Agent add-on found",
+        "description": "Connect Home Assistant to the Claude Code Agent add-on so you can add Claude as a conversation agent."
+      },
       "reauth_confirm": {
         "title": "Reconnect to the Claude Code Agent add-on",
         "description": "The add-on rejected the stored token. A fresh one is filled in below if the add-on left one.",
@@ -24,7 +28,9 @@
     },
     "abort": {
       "single_instance_allowed": "The Claude Code Agent add-on is already configured.",
-      "reauth_successful": "Reconnected to the add-on."
+      "reauth_successful": "Reconnected to the add-on.",
+      "already_configured": "The Claude Code Agent add-on is already configured.",
+      "invalid_discovery_info": "The add-on announced incomplete connection details. Restart the add-on, or add the integration by hand."
     }
   },
   "config_subentries": {

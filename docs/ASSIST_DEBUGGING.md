@@ -97,7 +97,20 @@ fresh token pre-filled from `.addon.json`. If they are seeing that, the stored
 token is stale (typically `/data` was wiped and `30-deploy-integration.sh`
 generated a new one) — accepting the prompt is the fix.
 
-**The integration heals a stale URL or token at setup.** When the stored pair
+**The add-on announces itself through Supervisor discovery.** On every start
+`30-deploy-integration.sh` posts `{host, port, token}` and logs `Announced the
+prompt API to Home Assistant as <host>:8098` (or a warning if Supervisor
+refused). Core hands that to the integration's `async_step_hassio`, which
+rewrites and reloads the existing entry when anything differs. To see what
+Supervisor holds (the output contains the token, so do not paste it anywhere):
+
+```bash
+curl -s -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" http://supervisor/discovery \
+  | jq '.data.discovery[] | select(.service=="claude_code_conversation") | .config.host'
+```
+
+**The integration also heals a stale URL or token at setup**, as a fallback.
+When the stored pair
 fails `/health` (DNS failure, refused connection, 401), entry setup re-reads
 `.addon.json` and, if it announces a different URL or token that answers
 `/health`, rewrites the config entry with it and logs `The add-on moved from
@@ -105,8 +118,8 @@ fails `/health` (DNS failure, refused connection, 401), entry setup re-reads
 hostname is `local-claude-code-agent` from the `/addons` folder and
 `<repo hash>-claude-code-agent` from a repository, and each install has its
 own token. So `cannot reach the add-on: ... Timeout while contacting DNS
-servers` that persists after a Core restart means `.addon.json` itself is
-wrong or the add-on announcing it is not running. Compare:
+servers` that persists after an add-on restart means both discovery and
+`.addon.json` are wrong, or the add-on announcing them is not running. Compare:
 
 ```bash
 hostname

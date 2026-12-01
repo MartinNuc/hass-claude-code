@@ -203,6 +203,12 @@ Both files carry credentials and are created with `install -m 600 /dev/null`
 *before* any content is written, so there is no window at a umask-derived mode.
 Same for `/data/prompt-api-token` and the deployed `.addon.json`.
 
+The prompt API token also travels through Supervisor discovery (§9): it sits
+in Supervisor's discovery store, which other installed add-ons can read. That
+is the standard trade every discovering add-on makes (Mosquitto ships its
+broker password the same way), and the token already sits in `.addon.json` on
+the shared config mount. It is never written to a log.
+
 ---
 
 ## 6. Add-on options
@@ -351,10 +357,24 @@ There is one path: the user's Claude Max/Pro subscription.
   `--resume`, with a one-shot retry the other way if the in-memory tracker is
   wrong. `25-prune-assist-sessions.sh` deletes transcripts older than 14 days.
 - The integration's config entry stores the prompt API URL and token, but
-  neither is stable across reinstalls (hostname differs between a local and a
-  repository install; the token lives in that install's `/data`). Entry setup
-  therefore falls back to the pair in `.addon.json` when the stored one fails,
-  and adopts it only after it answers `/health`.
+  neither is stable across reinstalls. The hostname is the add-on ID with `_`
+  → `-`: `local-claude-code-agent` from `/addons`, otherwise the first 8 hex
+  of SHA-1 of the lowercased repository URL (so a fork, rename or `.git`
+  suffix changes it). The token lives in that install's `/data`. Two
+  mechanisms keep the entry current:
+  - **Supervisor discovery (primary).** `config.yaml` declares
+    `discovery: [claude_code_conversation]` and `30-deploy-integration.sh`
+    posts `{host, port, token}` on every start. Core passes it to
+    `async_step_hassio`, which updates and reloads the existing entry, or
+    offers a confirm card on a fresh install. This is why the manifest has
+    no `single_config_entry`: HA aborts every discovery flow for such an
+    integration once an entry exists. One entry is enforced instead by the
+    fixed unique ID `claude_code_conversation`, which setup assigns to older
+    entries. Never use the discovery UUID as the unique ID: Core deletes a
+    hassio-sourced entry whose unique ID matches a withdrawn discovery
+    message, with every agent under it.
+  - **`.addon.json` (fallback).** Entry setup re-reads it when the stored
+    pair fails and adopts it only after it answers `/health`.
 - On HA OS, `boot: auto` in the manifest restarts the add-on after a host reboot.
 
 ---
@@ -376,6 +396,8 @@ warm session.
 
 - [ ] No secret in the image or git history.
 - [ ] Files holding a token are created at mode 600 *before* content is written.
+- [ ] The Supervisor discovery payload is never logged (bashio keeps request
+      bodies out of its trace log; do not add our own logging of it).
 - [ ] HA tokens scoped; documented what they can and cannot do.
 - [ ] The Assist tool list is only ever `""` or the hardcoded `WEB_TOOLS`; no
       code-running tool reaches it, whatever the caller sends.

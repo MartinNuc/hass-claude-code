@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.0
+
+**Restart Home Assistant after updating** — this release ships a new version of the integration.
+
+**The integration now always finds the add-on.** The add-on's address depends on where you installed it from. Until now, Home Assistant only noticed a change when it restarted. Now the add-on tells Home Assistant its address and token every time it starts, and the integration updates itself straight away, keeping all your agents.
+
+**Easier first setup.** On a fresh install, Claude Code Agent shows up under Settings → Devices & Services → Discovered, so there is nothing to fill in.
+
 ## 1.12.2
 
 **Restart Home Assistant after updating** to pick up the fix below.

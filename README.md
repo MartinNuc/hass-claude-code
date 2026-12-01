@@ -95,9 +95,11 @@ The add-on copies its integration into your config directory at startup, and Hom
 
 ### Step 4 — Add the integration
 
-**Settings → Devices & Services → Add Integration → Claude Code Agent.**
+Home Assistant should show **Claude Code Agent** under **Settings → Devices & Services → Discovered**. Click **Add**, then **Submit**.
 
-The connection details are pre-filled from the add-on — just click **Submit**.
+If it isn't there: **Settings → Devices & Services → Add Integration → Claude Code Agent**. The connection details are pre-filled from the add-on — just click **Submit**.
+
+You never need to re-enter these details: if the add-on's address or token changes (say you reinstall it from a different source), it tells Home Assistant and the integration follows it.
 
 ### Step 5 — Create an agent
 
