@@ -58,6 +58,12 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ClaudeCodeConfigEntry
 ) -> bool:
     """Set up the add-on connection."""
+    # Entries from 1.12.2 and older have no unique ID, so Supervisor discovery
+    # (config_flow.async_step_hassio) could never match them. Done before the
+    # health check so an entry stuck retrying on a dead URL is matchable too.
+    if entry.unique_id is None:
+        hass.config_entries.async_update_entry(entry, unique_id=DOMAIN)
+
     session = async_get_clientsession(hass)
     client = PromptApiClient(entry.data[CONF_BASE_URL], entry.data[CONF_TOKEN], session)
 
