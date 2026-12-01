@@ -97,6 +97,27 @@ fresh token pre-filled from `.addon.json`. If they are seeing that, the stored
 token is stale (typically `/data` was wiped and `30-deploy-integration.sh`
 generated a new one) — accepting the prompt is the fix.
 
+**The integration heals a stale URL or token at setup.** When the stored pair
+fails `/health` (DNS failure, refused connection, 401), entry setup re-reads
+`.addon.json` and, if it announces a different URL or token that answers
+`/health`, rewrites the config entry with it and logs `The add-on moved from
+... to ...`. The classic trigger is reinstalling the add-on another way: its
+hostname is `local-claude-code-agent` from the `/addons` folder and
+`<repo hash>-claude-code-agent` from a repository, and each install has its
+own token. So `cannot reach the add-on: ... Timeout while contacting DNS
+servers` that persists after a Core restart means `.addon.json` itself is
+wrong or the add-on announcing it is not running. Compare:
+
+```bash
+hostname
+jq -r .base_url /homeassistant/custom_components/claude_code_conversation/.addon.json
+jq -r '.data.entries[] | select(.domain=="claude_code_conversation") | .data.base_url' \
+  /homeassistant/.storage/core.config_entries
+```
+
+If two copies of this add-on are installed, both deploy into the same folder
+and `.addon.json` points at whichever started last.
+
 **2 — Can `claude -p` reach Home Assistant's MCP server?**
 
 This is the single most likely thing to be broken. Check the add-on log first:

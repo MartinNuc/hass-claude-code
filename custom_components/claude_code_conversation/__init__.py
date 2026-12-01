@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import aiohttp
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -14,7 +16,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.loader import async_get_integration
 
 from .client import PromptApiAuthError, PromptApiClient, PromptApiError
-from .const import CONF_BASE_URL, CONF_TOKEN, DOMAIN
+from .const import CONF_BASE_URL, CONF_TOKEN, DOMAIN, LOGGER
 
 RESTART_REQUIRED_ISSUE = "restart_required"
 
@@ -56,18 +58,18 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ClaudeCodeConfigEntry
 ) -> bool:
     """Set up the add-on connection."""
-    client = PromptApiClient(
-        entry.data[CONF_BASE_URL],
-        entry.data[CONF_TOKEN],
-        async_get_clientsession(hass),
-    )
+    session = async_get_clientsession(hass)
+    client = PromptApiClient(entry.data[CONF_BASE_URL], entry.data[CONF_TOKEN], session)
 
     try:
         health = await client.async_health()
-    except PromptApiAuthError as err:
-        raise ConfigEntryAuthFailed(str(err)) from err
     except PromptApiError as err:
-        raise ConfigEntryNotReady(str(err)) from err
+        recovered = await _async_try_announced_connection(hass, entry, session)
+        if recovered is None:
+            if isinstance(err, PromptApiAuthError):
+                raise ConfigEntryAuthFailed(str(err)) from err
+            raise ConfigEntryNotReady(str(err)) from err
+        client, health = recovered
 
     entry.runtime_data = ClaudeCodeData(
         client=client,
@@ -80,6 +82,53 @@ async def async_setup_entry(
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
+
+
+async def _async_try_announced_connection(
+    hass: HomeAssistant,
+    entry: ClaudeCodeConfigEntry,
+    session: aiohttp.ClientSession,
+) -> tuple[PromptApiClient, dict[str, Any]] | None:
+    """Fall back to the URL and token the add-on last announced.
+
+    The entry stores both once, at creation, but neither is stable: the
+    add-on's hostname depends on how it was installed
+    (`local-claude-code-agent` from the /addons folder,
+    `<repo hash>-claude-code-agent` from a repository), and its token lives on
+    that installation's own /data volume. Reinstall it any other way and the
+    stored URL fails DNS on every retry, forever, with nothing the user can do
+    short of deleting the entry and every agent under it. The add-on rewrites
+    .addon.json on every start, so it is the current truth.
+
+    The announced pair is adopted only after it answers /health; otherwise the
+    stored data is left exactly as the user configured it.
+    """
+    # Imported here: config_flow imports from this package at module load.
+    from .config_flow import _read_addon_discovery
+
+    announced = await hass.async_add_executor_job(_read_addon_discovery)
+    url = announced.get(CONF_BASE_URL, "")
+    token = announced.get(CONF_TOKEN, "")
+    if not url or not token:
+        return None
+    if url == entry.data[CONF_BASE_URL] and token == entry.data[CONF_TOKEN]:
+        return None
+
+    client = PromptApiClient(url, token, session)
+    try:
+        health = await client.async_health()
+    except PromptApiError:
+        return None
+
+    LOGGER.info(
+        "The add-on moved from %s to %s; updating the connection",
+        entry.data[CONF_BASE_URL],
+        url,
+    )
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_BASE_URL: url, CONF_TOKEN: token}
+    )
+    return client, health
 
 
 async def _async_check_restart_required(

@@ -1,10 +1,17 @@
 """Tests for setting up the claude_code_conversation config entry."""
 
+from unittest.mock import patch
+
+import aiohttp
 from aioresponses import aioresponses
 
 from homeassistant.config_entries import ConfigEntryState
 
-from custom_components.claude_code_conversation.const import DOMAIN
+from custom_components.claude_code_conversation.const import (
+    CONF_BASE_URL,
+    CONF_TOKEN,
+    DOMAIN,
+)
 from homeassistant.core import HomeAssistant
 
 HEALTH_URL = "http://addon:8098/health"
@@ -211,3 +218,108 @@ async def test_setup_tolerates_a_string_mcp_servers_field(
         await hass.async_block_till_done()
 
     assert mock_config_entry.runtime_data.mcp_servers == []
+
+
+# --- recovering from a stale base_url --------------------------------------
+#
+# The entry stores the add-on's URL and token once, at creation. The add-on's
+# hostname depends on how it was installed (`local-claude-code-agent` from the
+# /addons folder, `<repo hash>-claude-code-agent` from a repository), and its
+# token lives on its own /data volume, so reinstalling it any other way strands
+# the entry: DNS fails forever and setup retries forever. The add-on rewrites
+# .addon.json on every start, so setup falls back to whatever it announces.
+
+DISCOVERY = "custom_components.claude_code_conversation.config_flow._read_addon_discovery"
+NEW_URL = "http://f5ec3471-claude-code-agent:8098"
+
+
+async def test_setup_adopts_the_url_the_addon_announces(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """Stored URL unreachable, announced one healthy: switch to it and keep it."""
+    mock_config_entry.add_to_hass(hass)
+    with (
+        aioresponses() as mocked,
+        patch(DISCOVERY, return_value={CONF_BASE_URL: NEW_URL, CONF_TOKEN: "new"}),
+    ):
+        mocked.get(HEALTH_URL, exception=aiohttp.ClientConnectionError("Timeout while contacting DNS servers"))
+        mocked.get(f"{NEW_URL}/health", payload={"ok": True, "claude_version": "2.1.99"})
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert mock_config_entry.data == {CONF_BASE_URL: NEW_URL, CONF_TOKEN: "new"}
+
+
+async def test_setup_adopts_a_regenerated_token(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """Same URL, token rejected, announced token works: adopt it, no reauth."""
+    mock_config_entry.add_to_hass(hass)
+    with (
+        aioresponses() as mocked,
+        patch(
+            DISCOVERY,
+            return_value={CONF_BASE_URL: "http://addon:8098", CONF_TOKEN: "new"},
+        ),
+    ):
+        mocked.get(HEALTH_URL, status=401)
+        mocked.get(HEALTH_URL, payload={"ok": True, "claude_version": "2.1.99"})
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert mock_config_entry.data[CONF_TOKEN] == "new"
+
+
+async def test_setup_retries_when_announcement_matches_stored(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """Nothing new announced: the add-on is just down, keep retrying."""
+    mock_config_entry.add_to_hass(hass)
+    with (
+        aioresponses() as mocked,
+        patch(
+            DISCOVERY,
+            return_value={CONF_BASE_URL: "http://addon:8098", CONF_TOKEN: "secret"},
+        ),
+    ):
+        mocked.get(HEALTH_URL, status=500)
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_setup_keeps_stored_data_when_announced_url_also_fails(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """Both unreachable: retry, and do not overwrite what the user configured."""
+    mock_config_entry.add_to_hass(hass)
+    with (
+        aioresponses() as mocked,
+        patch(DISCOVERY, return_value={CONF_BASE_URL: NEW_URL, CONF_TOKEN: "new"}),
+    ):
+        mocked.get(HEALTH_URL, status=500)
+        mocked.get(f"{NEW_URL}/health", status=500)
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert mock_config_entry.data == {
+        CONF_BASE_URL: "http://addon:8098",
+        CONF_TOKEN: "secret",
+    }
+
+
+async def test_setup_without_discovery_file_still_reports_auth_failure(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """No announcement and a rejected token: reauth, exactly as before."""
+    mock_config_entry.add_to_hass(hass)
+    with aioresponses() as mocked, patch(DISCOVERY, return_value={}):
+        mocked.get(HEALTH_URL, status=401)
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.SETUP_ERROR

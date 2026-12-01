@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.2
+
+**Restart Home Assistant after updating** to pick up the fix below.
+
+**Fixed: "Failed setup, will retry: cannot reach the add-on … Timeout while contacting DNS servers".** If you set up Claude Code Agent and later reinstalled the add-on a different way (for example, from a local copy and then from this repository), Home Assistant kept looking for the old copy forever. The only fix was deleting the integration along with all your agents. It now notices that the add-on has moved, reconnects on its own, and keeps your agents.
+
 ## 1.12.1
 
 **Restart Home Assistant after updating** so it picks up the integration's new icon.

@@ -350,6 +350,11 @@ There is one path: the user's Claude Max/Pro subscription.
   the HA `conversation_id`, so turn one uses `--session-id` and later turns
   `--resume`, with a one-shot retry the other way if the in-memory tracker is
   wrong. `25-prune-assist-sessions.sh` deletes transcripts older than 14 days.
+- The integration's config entry stores the prompt API URL and token, but
+  neither is stable across reinstalls (hostname differs between a local and a
+  repository install; the token lives in that install's `/data`). Entry setup
+  therefore falls back to the pair in `.addon.json` when the stored one fails,
+  and adopts it only after it answers `/health`.
 - On HA OS, `boot: auto` in the manifest restarts the add-on after a host reboot.
 
 ---
