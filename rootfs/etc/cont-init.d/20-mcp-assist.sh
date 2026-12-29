@@ -6,7 +6,7 @@ set -euo pipefail
 #
 # Deliberately separate from /data/.claude/mcp.json: the Assist agent gets
 # Home Assistant's own intent tools, scoped to entities exposed to Assist,
-# while the interactive Remote Control session keeps the full vibecode-agent
+# while the interactive Remote Control session keeps the full ha-mcp
 # surface. Neither inherits the other's tools.
 
 mkdir -p /data/assist-workspace
@@ -23,7 +23,7 @@ chmod 700 /data/.claude
 # install — `homeassistant` resolves to the Supervisor network gateway and 8123
 # is refused outright — and the port is not 8123 everywhere anyway. Exposing
 # that as configuration produced exactly one outcome in practice: a user pointed
-# it at the Vibecode Agent add-on (port 8099), got a confident 404 from a
+# it at an unrelated MCP add-on (port 8099), got a confident 404 from a
 # service that never served this path, and lost the Assist agent's tools while
 # the working default sat unused. The proxy needs no configuration and no
 # long-lived token to keep alive, so there is nothing left for an override to

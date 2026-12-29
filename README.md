@@ -21,7 +21,9 @@ Both run in one container on your HA host, sharing one Claude login and nothing 
 |---|---|
 | Home Assistant OS or Supervised | A Container/Core install cannot run add-ons |
 | Claude Max or Pro subscription | You log in once, interactively. There is no API-key option. |
-| [HA Vibecode Agent](https://github.com/Coolver/home-assistant-vibecode-agent) add-on | Optional, but it's what gives the Remote Control session its Home Assistant tools |
+| [HA-MCP](https://github.com/homeassistant-ai/ha-mcp) | Optional, but it's what gives the Remote Control session its Home Assistant tools. Free, installed separately in [step 4](#step-4--give-claude-your-home-assistant-tools-optional), needs Home Assistant 2026.12.1 or newer |
+
+**Upgrading from 1.x?** Version 2.0 replaces the HA Vibecode Agent. See [Upgrading from 1.x](#upgrading-from-1x).
 
 ---
 
@@ -51,23 +53,66 @@ Open [claude.ai/code](https://claude.ai/code) or the Claude mobile app, signed i
 
 That's Remote Control working. It can already use a shell and edit your config. To give it Home Assistant tools as well, continue to step 4.
 
-### Step 4 — Connect Home Assistant tools (optional)
+### Step 4 — Give Claude your Home Assistant tools (optional)
 
-This is what lets the Remote Control session read entity states and deploy changes, rather than only editing YAML by hand.
+This lets the Remote Control session read entity states, build automations and dashboards, and control devices, rather than only editing YAML by hand. The tools come from [HA-MCP](https://github.com/homeassistant-ai/ha-mcp), a separate project. You install it once, copy one URL, and paste it here.
 
-**Install the [HA Vibecode Agent](https://github.com/Coolver/home-assistant-vibecode-agent) add-on.** It's a separate add-on that exposes Home Assistant over MCP. Install and start it.
+You need Home Assistant 2026.12.1 or newer (**Settings → About**).
 
-**Get its key.** On the [Vibecode Agent](https://github.com/Coolver/home-assistant-vibecode-agent)'s page, open the **Web UI** and scroll to **Step 3: Copy Configuration**. You'll see a JSON block containing `HA_AGENT_KEY`. Copy just that key value — the long string in quotes, not the whole block.
+**1. Install HA-MCP.** Go to **Settings → Marketplace**, accept its first-run warning if you see one, search for **HA-MCP**, and click **Install**. Then restart Home Assistant: **Settings → System → Restart**.
 
-> Treat this key like a password. It grants control of your Home Assistant. Don't paste it into a chat, a screenshot, or a public repo. If it ever leaks, the same page has a **Regenerate Key** button.
+**2. Start its server.** Go to **Settings → Devices & Services → Add Integration**, search for **HA-MCP**, and choose **HA-MCP Server**. Don't choose *HA-MCP File & YAML Tools*; that one doesn't start a server.
 
-**Configure this add-on.** Open Claude Code Agent → **Configuration**, paste the key into **HA Vibecode Agent API key**, and leave **HA Vibecode Agent URL** blank — the default `http://homeassistant:8099` works on a standard HAOS install.
+**3. Fill in the form.**
 
-Save, then **Restart** the add-on. The log should say `Writing HA MCP config (agent URL: …)`. If it warns that the key is blank instead, the save didn't take.
+| Field | What to enter |
+|---|---|
+| Administrator access token | Click your name at the bottom of the sidebar → **Security** → **Long-lived access tokens** → **Create token**, and paste it here |
+| Remote access through Home Assistant | Leave disabled. This add-on doesn't need it |
+| Network access | **Local network**. The default, *this machine only*, blocks this add-on |
 
-> If Claude can't reach the agent, set the URL explicitly: on the [Vibecode Agent](https://github.com/Coolver/home-assistant-vibecode-agent)'s **Info** tab, under Controls, copy **Hostname** (something like `a22e6bb0-home-assistant-cursor-agent`) and use `http://<that hostname>:8099`. Don't use the `homeassistant.local` address the Vibecode UI suggests — that one is for Cursor or VS Code on your laptop and does not resolve from inside a container.
+> **Safer than your own token:** create an account just for HA-MCP under **Settings → People → Add person**, with **Allow login**, **Local access only** and **Administrator** on. Enter that account's user name and password in the form instead of a token. Never enter your own login there.
 
-Ask Claude something like *"what lights do I have?"* from claude.ai/code to confirm.
+**4. Copy the URL.** Go to **Settings → Devices & Services → HA-MCP → HA-MCP Server → Configure** and copy the URL marked **(direct access)**. It looks like this:
+
+```
+http://192.168.1.10:9584/private_xxxxxxxxxxxx
+```
+
+Don't use the one containing `/api/webhook/`.
+
+> Treat this URL like a password: anyone on your network who has it can control your Home Assistant as an administrator. Don't paste it into a chat, a screenshot or a public repo. If it leaks, turn on **Regenerate connect secrets now** on the same screen, then paste the new URL into this add-on.
+
+**5. Paste it here.** Open Claude Code Agent → **Configuration**, paste it into **HA-MCP server URL**, click **Save**, then **Restart** the add-on.
+
+**6. Check that it works.** The add-on's **Log** tab should say:
+
+```
+ha-mcp is reachable; Remote Control has Home Assistant tools.
+```
+
+Then ask Claude *"what lights do I have?"* from claude.ai/code. If the log says something else, it names the problem; see [Troubleshooting](#troubleshooting).
+
+<details>
+<summary><b>Already using the HA-MCP app (add-on) instead of the integration?</b></summary>
+
+That works too. Run only one HA-MCP server, so don't add the integration's *HA-MCP Server* entry as well.
+
+1. On the HA-MCP app's page, turn on **Start on boot**. It is off by default, and without it your tools disappear after a reboot.
+2. Start the app and open its **Log** tab. Copy the URL after `MCP Server URL:`. It uses port 9583. If it contains `<home-assistant-ip>`, replace that with your Home Assistant's IP address.
+3. Paste it into **HA-MCP server URL** as in step 5 above.
+4. HA-MCP recommends also installing its integration and adding **HA-MCP File & YAML Tools**; without it the app can do much less.
+
+</details>
+
+### Upgrading from 1.x
+
+Version 2.0 uses HA-MCP instead of the HA Vibecode Agent. Until you set it up, Remote Control still works but has no Home Assistant tools. Assist and your Claude login are not affected.
+
+1. Do [step 4](#step-4--give-claude-your-home-assistant-tools-optional) above.
+2. Once the log says `ha-mcp is reachable`, uninstall the HA Vibecode Agent if nothing else uses it.
+
+The old **HA Vibecode Agent URL** and **API key** options are gone, and their saved values are ignored.
 
 ---
 
@@ -156,8 +201,7 @@ Talk to it from the Assist icon in the top-right of the sidebar. Try *"which lig
 | Option | Default | What it does |
 |---|---|---|
 | Claude Code Remote Control session name | `Home Assistant` | The name this instance shows at claude.ai/code. Change it if you run Claude Code on more than one machine. |
-| HA Vibecode Agent API key | — | From the Vibecode Agent Web UI, step 3. Blank means the Remote Control session starts with no Home Assistant tools. |
-| HA Vibecode Agent URL | `http://homeassistant:8099` | Leave blank; the default works on a standard HAOS install. Override with `http://<Vibecode hostname>:8099` from that add-on's Info tab only if it can't connect. |
+| HA-MCP server URL | — | The **(direct access)** URL from HA-MCP, see [step 4](#step-4--give-claude-your-home-assistant-tools-optional). Blank means the Remote Control session starts with no Home Assistant tools. |
 | Log Claude daemon output (debugging) | off | Noisy debug logging. Turn on only if the Remote Control session never appears. |
 
 ---
@@ -168,7 +212,7 @@ Talk to it from the Assist icon in the top-right of the sidebar. Try *"which lig
 
 **Keep your HA config in git.** Every change Claude makes is then committable and revertible. Before any significant work, ask it to commit a checkpoint.
 
-**No secrets are baked into the image or this repository.** Your Claude credentials, HA tokens and the Vibecode agent key exist only at runtime, in the add-on's private volume or its options.
+**No secrets are baked into the image or this repository.** Your Claude credentials, HA tokens and the HA-MCP URL exist only at runtime, in the add-on's private volume or its options.
 
 **Nothing is exposed to the internet.** The only ingress is Home Assistant's own, for the web terminal.
 
@@ -188,7 +232,17 @@ Watch your usage at [claude.ai](https://claude.ai). Stop the add-on when you're 
 
 **No Remote Control session at claude.ai/code** — Confirm the add-on is running and you're signed into the same Claude account. If it's still missing, turn on **Log Claude daemon output** and restart; the log will then show what the session is waiting on.
 
-**Remote Control can't see entities** — Step 4 ([HA Vibecode Agent](https://github.com/Coolver/home-assistant-vibecode-agent)). Check the log says `Writing HA MCP config`. If the key is set and it still can't connect, override the Vibecode Agent URL with that add-on's own hostname from its Info tab.
+**Remote Control has no Home Assistant tools** — Look in the add-on log after a restart:
+
+| The log says | What to do |
+|---|---|
+| `HA-MCP server URL is not set` | Do [step 4](#step-4--give-claude-your-home-assistant-tools-optional) |
+| `not a complete URL` | Copy the whole URL again, starting with `http://` |
+| `ha-mcp did not answer` | Check that HA-MCP is running, that its **Network access** is **Local network**, and that you copied the **(direct access)** URL |
+| `HTTP 404` | The secret part of the URL is wrong or was regenerated. Copy it again |
+| `ha-mcp is reachable`, but Claude has no tools | Restart this add-on. This can happen after Home Assistant itself restarts, because the HA-MCP integration restarts with it |
+
+After a reboot, Remote Control waits up to two minutes for HA-MCP before it starts, so the session can take a little longer to appear.
 
 **Assist replies but controls nothing** — Look for `HA MCP server reachable (HTTP 200)` in the add-on log. Anything else is printed as a loud multi-line error naming the cause. Then confirm the Model Context Protocol Server integration is installed and your entities are exposed.
 

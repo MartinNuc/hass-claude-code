@@ -25,11 +25,14 @@ else:
 | Tools | full (shell, files, web) | **`--tools ""`** — none |
 | Reached by | claude.ai/code | HA's Assist pipeline over HTTP |
 
-If the add-on's `ha_agent_key` option is empty, `/data/.claude/mcp.json` is
-written as `{"mcpServers":{}}` and your own session starts with no MCP servers
-— `10-setup.sh` logs a warning saying so. That is deliberate: the Assist agent
-must not be blocked by a missing key for an unrelated add-on. It does not
-affect the Assist agent, which has its own config.
+Your own Home Assistant tools come from ha-mcp, a server the user installs
+separately, through the `home-assistant` entry in `/data/.claude/mcp.json`. If
+the add-on's `ha_mcp_url` option is empty or not a URL, that entry is left out
+and `10-setup.sh` logs why. Otherwise the daemon probes ha-mcp before starting
+you and logs the result on `[daemon]` lines. If your tools vanished after a
+Home Assistant restart, restarting the add-on reconnects them. The URL in that
+file is a credential: never print it. None of this affects the Assist agent,
+which has its own config.
 
 The request path is a loop that leaves Home Assistant and comes back:
 
@@ -259,8 +262,8 @@ and authenticates with `SUPERVISOR_TOKEN`. Both are confirmed working on real
 HAOS hardware (HTTP 200). There is no configuration on this path and no
 override option; talking to Core directly was tried and removed, because
 `homeassistant` resolves to the Supervisor network gateway and refuses 8123,
-and the one time the override was used in practice it was pointed at the
-Vibecode Agent add-on and 404ed.
+and the one time the override was used in practice it was pointed at an
+unrelated MCP add-on and 404ed.
 
 If the probe reports 401 the Supervisor token was rejected, which would be new
 — and a code change, not a settings change. Confirm with the raw curl below

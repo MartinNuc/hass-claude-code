@@ -1,5 +1,5 @@
 name: "Claude Code Agent"
-version: "1.13.0"
+version: "2.0.0"
 slug: "claude-code-agent"
 description: "Headless Claude Code with Remote Control and an Assist conversation agent, connected to Home Assistant via MCP."
 url: "https://github.com/MartinNuc/hass-claude-code"
@@ -39,12 +39,10 @@ backup_exclude:
 
 options:
   session_name: "Home Assistant"
-  ha_agent_url: ""
-  ha_agent_key: ""
+  ha_mcp_url: ""
   debug_daemon_output: false
 
 schema:
   session_name: str?
-  ha_agent_url: str?
-  ha_agent_key: str?
+  ha_mcp_url: str?
   debug_daemon_output: bool?
