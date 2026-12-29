@@ -2,6 +2,8 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { readUrl, waitForHaMcp } = require("./lib/ha-mcp-check");
+
 // Wraps the claude process in a PTY so it detects a terminal and enters
 // interactive mode (required for --remote-control to work).
 // Auto-answers first-run wizards (theme selection, workspace trust).
@@ -13,6 +15,7 @@ const DEFAULT_SESSION_NAME = "Home Assistant";
 // Where the daemon runs, and where Claude keeps its conversation transcripts.
 const WORK_DIR = "/root";
 const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || "/data/.claude";
+const MCP_CONFIG = "/data/.claude/mcp.json";
 
 // Claude names a project directory after its cwd with slashes turned into
 // dashes: /root -> -root. Verified against a real run.
@@ -43,7 +46,7 @@ function buildArgs(env = process.env, canContinue = true) {
     "--permission-mode", "auto",
     "--remote-control", sessionName,
     ...(canContinue ? ["--continue"] : []),
-    "--mcp-config", "/data/.claude/mcp.json",
+    "--mcp-config", MCP_CONFIG,
   ];
 }
 
@@ -77,7 +80,12 @@ function debugLinesFrom(chunk, previousLine) {
   return { lines, last };
 }
 
-function main() {
+async function main() {
+  // Set by start.sh only when the ha_mcp_url option has a value, so a
+  // home-assistant server the user defined themselves is left alone.
+  const haMcpUrl = process.env.CHECK_HA_MCP ? readUrl(MCP_CONFIG) : null;
+  if (haMcpUrl) await waitForHaMcp(haMcpUrl);
+
   const resuming = hasConversation();
   console.log(
     resuming
@@ -136,6 +144,11 @@ function main() {
   proc.onExit(({ exitCode }) => process.exit(exitCode ?? 1));
 }
 
-if (require.main === module) main();
+if (require.main === module) {
+  main().catch((err) => {
+    console.error("[daemon] Failed to start:", err);
+    process.exit(1);
+  });
+}
 
 module.exports = { buildArgs, debugLinesFrom, hasConversation, projectDirFor, DEFAULT_SESSION_NAME };

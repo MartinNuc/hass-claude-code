@@ -33,6 +33,11 @@ if bashio::config.true 'debug_daemon_output'; then
   export DEBUG_DAEMON_OUTPUT=1
 fi
 
+# Makes the daemon wait for ha-mcp and explain in the log if it cannot be used.
+if bashio::config.has_value 'ha_mcp_url'; then
+  export CHECK_HA_MCP=1
+fi
+
 bashio::log.info "Starting Claude Code daemon..."
 bashio::log.info "  Remote Control: enabled — connect at claude.ai/code or Claude mobile app"
 bashio::log.info "  Session name: ${SESSION_NAME}"

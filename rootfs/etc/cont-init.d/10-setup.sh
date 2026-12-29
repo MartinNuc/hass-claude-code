@@ -56,13 +56,55 @@ else
 fi
 rm -f "${SEED_FILE}"
 
-# ── HA MCP config (@coolver/home-assistant-mcp via npx) ─────────────────────
-HA_AGENT_URL="http://homeassistant:8099"
-if bashio::config.has_value 'ha_agent_url'; then
-  HA_AGENT_URL="$(bashio::config 'ha_agent_url')"
+# ── Home Assistant tools for Remote Control (ha-mcp) ────────────────────────
+#
+# https://github.com/homeassistant-ai/ha-mcp, installed separately by the user
+# and reached directly over HTTP. The URL is a credential: its path is the
+# secret. Never log it, not even when rejecting it.
+HA_MCP_URL=""
+if bashio::config.has_value 'ha_mcp_url'; then
+  # Whitespace is never valid in a URL and easily comes along with a paste.
+  HA_MCP_URL="$(bashio::config 'ha_mcp_url' | tr -d '[:space:]')"
 fi
 
-HA_AGENT_KEY="$(bashio::config 'ha_agent_key')"
+# Not fatal, whatever the user typed. A failing cont-init script halts the
+# whole container under s6-overlay, taking Assist and the web terminal with it.
+# claude-daemon.js passes --mcp-config /data/.claude/mcp.json unconditionally,
+# so a valid file is written below in every case.
+HA_MCP_SERVER='{}'
+if [[ -z "${HA_MCP_URL}" ]]; then
+  bashio::log.warning "════════════════════════════════════════════════════"
+  bashio::log.warning "HA-MCP server URL is not set, so Remote Control will"
+  bashio::log.warning "start WITHOUT Home Assistant tools."
+  bashio::log.warning ""
+  bashio::log.warning "To add them, install the HA-MCP integration, copy its"
+  bashio::log.warning "'(direct access)' URL into this add-on's"
+  bashio::log.warning "Configuration tab, and restart the add-on. Full steps"
+  bashio::log.warning "are in the Documentation tab."
+  bashio::log.warning "(The Assist conversation agent does not need this.)"
+  bashio::log.warning "════════════════════════════════════════════════════"
+elif [[ ! "${HA_MCP_URL}" =~ ^https?://[^/\<\>]+/[^\<\>]+$ ]]; then
+  # The angle brackets catch the '<home-assistant-ip>' placeholder that the
+  # ha-mcp app prints when it cannot determine its own address.
+  bashio::log.error "════════════════════════════════════════════════════"
+  bashio::log.error "The HA-MCP server URL option is not a complete URL, so"
+  bashio::log.error "Remote Control will start WITHOUT Home Assistant tools."
+  bashio::log.error "It must look like:"
+  bashio::log.error "  http://192.168.1.10:9584/private_xxxx"
+  bashio::log.error "Copy the whole '(direct access)' URL from HA-MCP. If it"
+  bashio::log.error "contains <home-assistant-ip>, replace that with your"
+  bashio::log.error "Home Assistant's IP address."
+  bashio::log.error "════════════════════════════════════════════════════"
+else
+  if [[ "${HA_MCP_URL}" == */api/webhook/* ]]; then
+    bashio::log.warning "The HA-MCP server URL is a webhook URL, which often does"
+    bashio::log.warning "not work from inside an add-on. If the tools are missing,"
+    bashio::log.warning "use the URL marked '(direct access)' instead."
+  fi
+  HA_MCP_SERVER="$(jq -n --arg url "${HA_MCP_URL}" \
+    '{"home-assistant": {type: "http", url: $url}}')"
+  bashio::log.info "HA-MCP configured for Remote Control."
+fi
 
 # Servers the user defined for both surfaces, from the add-on's web terminal:
 #   cd /config && claude mcp add --scope project <name> ...
@@ -77,16 +119,11 @@ if [[ -f "${SHARED_MCP}" ]]; then
       "${SHARED_MCP}" >/dev/null 2>&1; then
     SHARED_SERVERS="$(jq -c '.mcpServers' "${SHARED_MCP}")"
     if jq -e 'has("home-assistant")' <<<"${SHARED_SERVERS}" >/dev/null 2>&1; then
-      # Shadowing only actually happens when the add-on's own entry exists to
-      # do the shadowing, i.e. when ha_agent_key is set. With a blank key,
-      # VIBECODE_SERVER (below) stays {}, so $shared + {} == $shared and the
-      # user's own 'home-assistant' entry is what Remote Control gets —
-      # warning about shadowing here would tell the user the opposite of
-      # what happened.
-      if [[ -n "${HA_AGENT_KEY}" ]]; then
-        bashio::log.warning "A server named 'home-assistant' in ${SHARED_MCP} is shadowed by the add-on's own Vibecode Agent entry."
+      # Only shadowed when the add-on has an entry of its own to do it with.
+      if [[ "${HA_MCP_SERVER}" != '{}' ]]; then
+        bashio::log.warning "A server named 'home-assistant' in ${SHARED_MCP} is shadowed by the add-on's own HA-MCP entry."
       else
-        bashio::log.info "Using the 'home-assistant' MCP server defined in ${SHARED_MCP} as-is (ha_agent_key is not set, so the add-on has no entry of its own to shadow it)."
+        bashio::log.info "Using the 'home-assistant' MCP server defined in ${SHARED_MCP} as-is (the add-on has no HA-MCP entry of its own)."
       fi
     fi
   else
@@ -94,33 +131,8 @@ if [[ -f "${SHARED_MCP}" ]]; then
   fi
 fi
 
-VIBECODE_SERVER='{}'
-if [[ -z "${HA_AGENT_KEY}" ]]; then
-  # Not fatal. A failing cont-init script halts the whole container under
-  # s6-overlay, which would take 20-mcp-assist.sh and 30-deploy-integration.sh
-  # with it — so a user who only wants the Assist conversation agent, and never
-  # installs the separate Vibecode Agent add-on, could not get that feature at
-  # all. Write a valid config instead: claude-daemon.js passes --mcp-config
-  # /data/.claude/mcp.json unconditionally and must not be pointed at a file
-  # that does not exist.
-  bashio::log.warning "════════════════════════════════════════════════════"
-  bashio::log.warning "ha_agent_key is not set, so the Vibecode Agent MCP"
-  bashio::log.warning "server is unavailable. The Remote Control session"
-  bashio::log.warning "will start WITHOUT it. Set ha_agent_key from the HA"
-  bashio::log.warning "Vibecode Agent add-on Web UI to enable it."
-  bashio::log.warning "(The Assist conversation agent does not need this"
-  bashio::log.warning "key — it uses its own MCP config.)"
-  bashio::log.warning "════════════════════════════════════════════════════"
-else
-  bashio::log.info "Writing HA MCP config (agent URL: ${HA_AGENT_URL})"
-  VIBECODE_SERVER="$(jq -n \
-    --arg url "${HA_AGENT_URL}" \
-    --arg key "${HA_AGENT_KEY}" \
-    '{"home-assistant": {command: "npx", args: ["-y", "@coolver/home-assistant-mcp@latest"], env: {HA_AGENT_URL: $url, HA_AGENT_KEY: $key}}}')"
-fi
-
 # `install -m 600` creates the file at its final restrictive mode *before* any
-# content lands in it, so the agent key never sits behind a umask-derived
+# content lands in it, so the secret URL never sits behind a umask-derived
 # (typically world-readable) mode even for an instant. `>` on an existing file
 # preserves its mode rather than reapplying the umask, so the jq write below
 # never widens it.
@@ -129,8 +141,8 @@ install -m 600 /dev/null /data/.claude/mcp.json
 # server of the same name rather than being silently replaced by it.
 jq -n \
   --argjson shared "${SHARED_SERVERS}" \
-  --argjson vibecode "${VIBECODE_SERVER}" \
-  '{mcpServers: ($shared + $vibecode)}' \
+  --argjson ha_mcp "${HA_MCP_SERVER}" \
+  '{mcpServers: ($shared + $ha_mcp)}' \
   > /data/.claude/mcp.json
 
 bashio::log.info "Init complete."

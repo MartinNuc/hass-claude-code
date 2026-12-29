@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.0
+
+**⚠️ Action needed if you use Remote Control: set up HA-MCP.** This release replaces the HA Vibecode Agent with [HA-MCP](https://github.com/homeassistant-ai/ha-mcp). Until you connect it, Remote Control works but has no Home Assistant tools. Assist and your Claude login are not affected.
+
+HA-MCP needs Home Assistant 2026.12.1 or newer. If you're on an older version, update Home Assistant first, or stay on 1.13.0 for now.
+
+1. In **Settings → Marketplace**, install **HA-MCP** and restart Home Assistant.
+2. In **Settings → Devices & Services → Add Integration**, add **HA-MCP Server**. Set **Network access** to **Local network**.
+3. On its **Configure** screen, copy the URL marked **(direct access)**.
+4. Update this add-on, paste the URL into **HA-MCP server URL** on its **Configuration** tab, save and restart.
+5. When the log says `ha-mcp is reachable`, you can uninstall the HA Vibecode Agent.
+
+**Clearer setup help.** The add-on now has a **Documentation** tab with every setup step. If the Home Assistant tools can't connect, the log says why and what to do.
+
+**Starts in the right order.** After a reboot, Remote Control waits up to two minutes for HA-MCP, so it doesn't start without its tools.
+
 ## 1.13.0
 
 **Restart Home Assistant after updating** — this release ships a new version of the integration.

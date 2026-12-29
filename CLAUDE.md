@@ -27,7 +27,7 @@ This is *not* a custom agent loop. We deliberately reuse:
 ### Mental model
 
 ```
-claude.ai/code ──▶ claude (PTY, --remote-control) ──MCP──▶ Vibecode Agent add-on ──▶ HA
+claude.ai/code ──▶ claude (PTY, --remote-control) ──MCP──▶ ha-mcp (user-installed) ──▶ HA
 Assist pipeline ─▶ prompt-api :8098 ─▶ claude -p ──MCP──▶ HA's own /api/mcp/assist
 ```
 
@@ -90,7 +90,7 @@ and if one has to change, change it here first.
    installed version at build time and fails the build below that. That
    version is the floor: `05-claude-cli.sh` only ever moves forward from it.
 2. **Never bake secrets into the image.** OAuth token, HA tokens and the
-   Vibecode agent key come from add-on options or the persistent volume at
+   ha-mcp URL come from add-on options or the persistent volume at
    runtime only.
 3. **HA config should be under git.** Every change Claude makes is committable
    and revertible. The add-on must not be the only copy of state.
@@ -111,6 +111,7 @@ and if one has to change, change it here first.
 hass-claude-code/
   CLAUDE.md                  # this file
   README.md                  # human-facing setup/usage
+  DOCS.md                    # setup steps, shown in the add-on's Documentation tab
   CHANGELOG.md               # shown in HA's update dialog — see §14
   config.yaml                # HA add-on manifest (options, ingress, maps)
   build.yaml                 # base images + OCI labels
@@ -134,6 +135,7 @@ hass-claude-code/
     claude-daemon.js         # spawns claude in a PTY, answers first-run wizards
     prompt-api.js            # HTTP front door for the Assist agent
     server.js                # web terminal (xterm.js + node-pty over WebSocket)
+    lib/ha-mcp-check.js      # waits for ha-mcp, logs why it is unusable
     lib/claude-runner.js     # builds and runs `claude -p` for one Assist turn
     lib/session-map.js       # HA conversation_id → stable Claude session UUID
     test/                    # node:test suites
@@ -149,12 +151,24 @@ hass-claude-code/
 
 ## 5. MCP wiring — two configs, deliberately
 
-**Remote Control** — `/data/.claude/mcp.json`, written by `10-setup.sh`:
-`@coolver/home-assistant-mcp` launched via `npx`, pointed at the separate
-[**HA Vibecode Agent**](https://github.com/Coolver/home-assistant-vibecode-agent) add-on with `HA_AGENT_URL` (default `http://homeassistant:8099`)
-and `HA_AGENT_KEY`. If `ha_agent_key` is blank the script warns loudly and
-writes `{"mcpServers":{}}` — `claude-daemon.js` passes `--mcp-config`
+**Remote Control** — `/data/.claude/mcp.json`, written by `10-setup.sh`: an
+HTTP server named `home-assistant` pointing at
+[**ha-mcp**](https://github.com/homeassistant-ai/ha-mcp), which the user
+installs separately (integration on port 9584, or app on 9583) and connects by
+pasting its URL into `ha_mcp_url`. The URL path is the secret, so it is a
+credential and is never logged. A blank or malformed value logs loudly and
+leaves the entry out — `claude-daemon.js` passes `--mcp-config`
 unconditionally and must never be pointed at a file that does not exist.
+
+Before spawning claude, the daemon probes that URL for up to 120 s
+(`lib/ha-mcp-check.js`), because after a reboot this add-on can be up before
+ha-mcp and the session is long-lived. It starts claude whatever the outcome.
+The wait is in the service, not in `cont-init.d`, so Assist is not delayed.
+
+The URL cannot be auto-detected: Supervisor lets only Home Assistant read
+discovery messages. ha-mcp is not bundled either: it supports one server per
+Home Assistant. It must not become an Assist server; `home-assistant` being a
+reserved name is what keeps this entry off that surface.
 
 **Assist** — `/data/.claude/mcp-assist.json`, written by `20-mcp-assist.sh`:
 an HTTP MCP server at `http://supervisor/core/api/mcp/assist`, authenticated
@@ -176,7 +190,7 @@ with `cd /config && claude mcp add --scope project <name> ...`, which writes
 `/data/.claude/mcp-assist.d/<name>.json`, and a turn is handed the paths for
 exactly the servers its subentry named. Defining a server grants nothing;
 naming it in an agent grants everything it exposes (§7). `10-setup.sh` merges
-the same definitions into the Remote Control config, where the Vibecode
+the same definitions into the Remote Control config, where the ha-mcp
 `home-assistant` entry wins any name collision. `ha-assist` and
 `home-assistant` are reserved and skipped with a log line.
 
@@ -192,7 +206,7 @@ assuming it still holds.
 
 There is no override and no user configuration on the base Assist endpoint —
 a `ha_mcp_token`/`ha_url` pair existed briefly and was removed: its only
-observed use was a user pointing it at the Vibecode Agent (port 8099), which
+observed use was a user pointing it at an unrelated MCP add-on (port 8099), which
 404s and cost them the agent's tools while the working default sat unused. Do
 not reintroduce it speculatively. The same script probes the endpoint
 once at start and reports the result in the log, because the failure mode is
@@ -218,12 +232,11 @@ The complete set (`config.yaml`). Adding an option means touching `options:`,
 
 | Option | Schema | Used by | Effect when blank |
 |---|---|---|---|
-| `ha_agent_url` | `str?` | `10-setup.sh` | falls back to `http://homeassistant:8099` |
-| `ha_agent_key` | `str?` | `10-setup.sh` | warn; Remote Control session gets no MCP servers |
+| `ha_mcp_url` | `str?` | `10-setup.sh`, `app/start.sh` | warn; Remote Control session gets no Home Assistant tools |
 | `debug_daemon_output` | `bool?` | `app/start.sh` | off; PTY output stays out of the log |
 | `session_name` | `str?` | `app/start.sh` | falls back to `Home Assistant` |
 
-Four options total, and only `ha_agent_key` normally needs a value. Keep it
+Three options total, and only `ha_mcp_url` normally needs a value. Keep it
 that way: every option is a thing a user can get wrong.
 
 Extra MCP servers are deliberately **not** an option, and never should
@@ -398,6 +411,7 @@ warm session.
 - [ ] Files holding a token are created at mode 600 *before* content is written.
 - [ ] The Supervisor discovery payload is never logged (bashio keeps request
       bodies out of its trace log; do not add our own logging of it).
+- [ ] The ha-mcp URL is a credential and is never logged, in any branch.
 - [ ] HA tokens scoped; documented what they can and cannot do.
 - [ ] The Assist tool list is only ever `""` or the hardcoded `WEB_TOOLS`; no
       code-running tool reaches it, whatever the caller sends.
@@ -409,7 +423,7 @@ warm session.
 - [ ] HA config repo is git-backed with a known-good baseline commit.
 - [ ] CAPTCHA/2FA/login flows are never automated by the agent.
 - [ ] Container cannot write outside its intended config/volume paths.
-- [ ] No new add-on option is added without updating schema, init script and README.
+- [ ] No new add-on option is added without updating schema, init script, `translations/en.yaml`, README and DOCS.md.
 
 ---
 
