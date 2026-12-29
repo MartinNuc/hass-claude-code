@@ -65,6 +65,8 @@ HA_MCP_URL=""
 if bashio::config.has_value 'ha_mcp_url'; then
   # Whitespace is never valid in a URL and easily comes along with a paste.
   HA_MCP_URL="$(bashio::config 'ha_mcp_url' | tr -d '[:space:]')"
+  # HA-MCP shows "<url> (direct access)" on one line, so the label gets copied.
+  HA_MCP_URL="${HA_MCP_URL%"(directaccess)"}"
 fi
 
 # Not fatal, whatever the user typed. A failing cont-init script halts the
@@ -94,6 +96,18 @@ elif [[ ! "${HA_MCP_URL}" =~ ^https?://[^/\<\>]+/[^\<\>]+$ ]]; then
   bashio::log.error "Copy the whole '(direct access)' URL from HA-MCP. If it"
   bashio::log.error "contains <home-assistant-ip>, replace that with your"
   bashio::log.error "Home Assistant's IP address."
+  bashio::log.error "════════════════════════════════════════════════════"
+elif [[ "${HA_MCP_URL}" =~ ^https?://(127\.[0-9.]+|0\.0\.0\.0|localhost|\[::1\])[:/] ]]; then
+  # Loopback is this container, never the host ha-mcp runs on.
+  bashio::log.error "════════════════════════════════════════════════════"
+  bashio::log.error "The HA-MCP server URL points to ${BASH_REMATCH[1]}. Inside an"
+  bashio::log.error "add-on that is the add-on itself, not Home Assistant, so"
+  bashio::log.error "Remote Control will start WITHOUT Home Assistant tools."
+  bashio::log.error "In HA-MCP Server -> Configure, set Network access to"
+  bashio::log.error "'Local network' and save. Then open Configure again, copy"
+  bashio::log.error "the '(direct access)' URL into this add-on and restart it."
+  bashio::log.error "If it still shows this address, replace the address with"
+  bashio::log.error "your Home Assistant's IP address."
   bashio::log.error "════════════════════════════════════════════════════"
 else
   if [[ "${HA_MCP_URL}" == */api/webhook/* ]]; then

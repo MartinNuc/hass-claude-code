@@ -55,6 +55,7 @@ if [[ "${SRC_VERSION}" != "${DEST_VERSION}" ]]; then
   bashio::log.warning "════════════════════════════════════════════════════"
 else
   bashio::log.info "claude_code_conversation ${SRC_VERSION} already deployed."
+  bashio::log.info "If 'Claude Code Agent' is missing under Settings → Devices & Services, restart Home Assistant."
 fi
 
 # Always refresh discovery: the hostname is stable but the token may have just

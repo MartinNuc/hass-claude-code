@@ -73,13 +73,15 @@ You need Home Assistant 2026.12.1 or newer (**Settings → About**).
 
 > **Safer than your own token:** create an account just for HA-MCP under **Settings → People → Add person**, with **Allow login**, **Local access only** and **Administrator** on. Enter that account's user name and password in the form instead of a token. Never enter your own login there.
 
-**4. Copy the URL.** Go to **Settings → Devices & Services → HA-MCP → HA-MCP Server → Configure** and copy the URL marked **(direct access)**. It looks like this:
+**4. Copy the URL.** Do this last, once the form is saved. Go to **Settings → Devices & Services → HA-MCP → HA-MCP Server → Configure** and copy the URL marked **(direct access)**. It only appears when **Network access** is **Local network**; if you change that setting, save, then open **Configure** again to see it. It looks like this:
 
 ```
 http://192.168.1.10:9584/private_xxxxxxxxxxxx
 ```
 
 Don't use the one containing `/api/webhook/`.
+
+Check the address between `http://` and `:9584`. It should be your Home Assistant's IP address. If it says `127.0.0.1`, `localhost` or `homeassistant.local`, replace just that part with the IP address (**Settings → System → Network**); those names don't lead to Home Assistant from inside an add-on.
 
 > Treat this URL like a password: anyone on your network who has it can control your Home Assistant as an administrator. Don't paste it into a chat, a screenshot or a public repo. If it leaks, turn on **Regenerate connect secrets now** on the same screen, then paste the new URL into this add-on.
 
@@ -142,7 +144,7 @@ The add-on copies its integration into your config directory at startup, and Hom
 
 Home Assistant should show **Claude Code Agent** under **Settings → Devices & Services → Discovered**. Click **Add**, then **Submit**.
 
-If it isn't there: **Settings → Devices & Services → Add Integration → Claude Code Agent**. The connection details are pre-filled from the add-on — just click **Submit**.
+If it isn't there, check that you restarted Home Assistant itself (step 3), not just the add-on, and reload the page in your browser. Then try **Settings → Devices & Services → Add Integration → Claude Code Agent**. The connection details are pre-filled from the add-on — just click **Submit**.
 
 You never need to re-enter these details: if the add-on's address or token changes (say you reinstall it from a different source), it tells Home Assistant and the integration follows it.
 
@@ -238,7 +240,8 @@ Watch your usage at [claude.ai](https://claude.ai). Stop the add-on when you're 
 |---|---|
 | `HA-MCP server URL is not set` | Do [step 4](#step-4--give-claude-your-home-assistant-tools-optional) |
 | `not a complete URL` | Copy the whole URL again, starting with `http://` |
-| `ha-mcp did not answer` | Check that HA-MCP is running, that its **Network access** is **Local network**, and that you copied the **(direct access)** URL |
+| `ha-mcp is not answering` or `did not answer` | Check that HA-MCP is running, that its **Network access** is **Local network**, and that you copied the **(direct access)** URL |
+| `points to 127.0.0.1` or `localhost` | That address is the add-on itself. Copy the URL again, or replace the address with your Home Assistant's IP |
 | `HTTP 404` | The secret part of the URL is wrong or was regenerated. Copy it again |
 | `ha-mcp is reachable`, but Claude has no tools | Restart this add-on. This can happen after Home Assistant itself restarts, because the HA-MCP integration restarts with it |
 

@@ -157,7 +157,8 @@ HTTP server named `home-assistant` pointing at
 installs separately (integration on port 9584, or app on 9583) and connects by
 pasting its URL into `ha_mcp_url`. The URL path is the secret, so it is a
 credential and is never logged. A blank or malformed value logs loudly and
-leaves the entry out — `claude-daemon.js` passes `--mcp-config`
+leaves the entry out, as does a loopback address, which would be this
+container — `claude-daemon.js` passes `--mcp-config`
 unconditionally and must never be pointed at a file that does not exist.
 
 Before spawning claude, the daemon probes that URL for up to 120 s
