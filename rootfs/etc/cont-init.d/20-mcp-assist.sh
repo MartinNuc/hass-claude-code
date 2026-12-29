@@ -80,12 +80,16 @@ else
     bashio::log.error "HA MCP server returned HTTP ${probe_status} for"
     bashio::log.error "${MCP_URL}"
   fi
+  bashio::log.error "This only matters if you use Claude in Assist (the Home"
+  bashio::log.error "Assistant chat panel or voice). Remote Control is not"
+  bashio::log.error "affected. If you don't use Assist, ignore this message."
   bashio::log.error "The Assist conversation agent will start with NO tools:"
   bashio::log.error "it will chat, but it will not control anything."
   bashio::log.error "The likely cause: the 'Model Context Protocol Server'"
   bashio::log.error "integration is not installed in Home Assistant. Add it"
   bashio::log.error "under Settings -> Devices & Services, keeping the"
-  bashio::log.error "default Assist API."
+  bashio::log.error "default Assist API, then restart this add-on."
+  bashio::log.error "It is part of Home Assistant and is not HA-MCP."
   bashio::log.error "The add-on is starting anyway so you can fix this."
   bashio::log.error "════════════════════════════════════════════════════"
 fi

@@ -89,6 +89,31 @@ test("gives up on an absent server and names Network access", async () => {
   assert.match(text, /ECONNREFUSED/);
 });
 
+test("says why on the first failure, before the wait is over", async () => {
+  const { server, port } = await serve(200);
+  await new Promise((r) => server.close(r));
+  const lines = [];
+  let first;
+  const done = waitForHaMcp(`http://127.0.0.1:${port}${SECRET}`, {
+    timeoutMs: 600,
+    intervalMs: 20,
+    log: (l) => { first ??= Date.now(); lines.push(l); },
+  });
+  await done;
+  assert.ok(Date.now() - first > 300, "the reason must come before the wait, not after");
+  assert.match(lines[0], /connection was refused.*ECONNREFUSED/);
+  assert.strictEqual(lines.filter((l) => /not answering/.test(l)).length, 1);
+});
+
+test("a .local name is explained only when ha-mcp does not answer", async () => {
+  const failing = await check(`http://ha-mcp-test.local:1${SECRET}`);
+  assert.match(failing.text, /\.local.*IP address/);
+  const { server, port } = await serve(200);
+  const working = await check(`http://127.0.0.1:${port}${SECRET}`);
+  server.close();
+  assert.doesNotMatch(working.text, /\.local/);
+});
+
 test("a server that accepts but never answers still times out", async () => {
   const server = http.createServer(() => {});
   await new Promise((r) => server.listen(0, "127.0.0.1", r));

@@ -55,11 +55,34 @@ async function probe(url, timeoutMs) {
   }
 }
 
+const REASONS = {
+  ECONNREFUSED:
+    "the connection was refused. HA-MCP is not running yet, or its 'Network access' is not 'Local network'",
+  ENOTFOUND: "the host name in the URL was not found",
+  EAI_AGAIN: "the host name in the URL could not be looked up",
+  EHOSTUNREACH: "the address in the URL cannot be reached",
+};
+const NO_REPLY = new Set(["TimeoutError", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT"]);
+
+function describe({ status, error }) {
+  if (status) return `it answered HTTP ${status}, so it may still be starting`;
+  if (NO_REPLY.has(error)) return `there was no reply; check the address in the URL (${error})`;
+  return REASONS[error] ? `${REASONS[error]} (${error})` : error;
+}
+
+function isMdnsName(url) {
+  try {
+    return new URL(url).hostname.endsWith(".local");
+  } catch {
+    return false;
+  }
+}
+
 // Resolves to a short outcome; never rejects. The session starts either way.
 async function waitForHaMcp(url, options = {}) {
   const { timeoutMs = 120000, intervalMs = 3000, log = console.log } = options;
   const deadline = Date.now() + timeoutMs;
-  let announced = false;
+  const seen = new Set();
   let last;
 
   for (;;) {
@@ -81,16 +104,24 @@ async function waitForHaMcp(url, options = {}) {
       return "refused";
     }
 
-    if (Date.now() + intervalMs >= deadline) break;
-    if (!announced) {
-      log(`[daemon] Waiting up to ${Math.round(timeoutMs / 1000)} s for ha-mcp to answer...`);
-      announced = true;
+    // Say why at once, and again only when the reason changes.
+    const reason = describe(last);
+    if (!seen.has(reason)) {
+      log(`[daemon] ha-mcp is not answering: ${reason}.`);
+      if (seen.size === 0) {
+        if (isMdnsName(url)) {
+          log("[daemon] The URL uses a '.local' name, which usually does not work inside an add-on. Use your Home Assistant's IP address instead.");
+        }
+        log(`[daemon] Retrying for up to ${Math.round(timeoutMs / 1000)} s before starting Remote Control...`);
+      }
+      seen.add(reason);
     }
+
+    if (Date.now() + intervalMs >= deadline) break;
     await sleep(intervalMs);
   }
 
-  const reason = last.status ? `HTTP ${last.status}` : last.error;
-  log(`[daemon] WARNING: ha-mcp did not answer (${reason}). Starting Remote Control anyway; Home Assistant tools may be missing.`);
+  log(`[daemon] WARNING: ha-mcp did not answer (${last.status ? `HTTP ${last.status}` : last.error}). Starting Remote Control anyway; Home Assistant tools may be missing.`);
   log("[daemon] Check that HA-MCP is running, that its 'Network access' is set to 'Local network', and that you pasted the '(direct access)' URL.");
   log("[daemon] Then restart this add-on.");
   return "timeout";

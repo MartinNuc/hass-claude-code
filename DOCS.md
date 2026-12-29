@@ -31,7 +31,7 @@ It can already edit your configuration files. Step 3 lets it see and control Hom
    - **Administrator access token**: click your name at the bottom of the sidebar, open **Security**, and under **Long-lived access tokens** select **Create token**. Paste it here.
    - **Remote access**: leave it disabled.
    - **Network access**: choose **Local network**. With the default, "this machine only", this add-on cannot connect.
-4. Open **HA-MCP Server → Configure** and copy the URL marked **(direct access)**. It looks like `http://192.168.1.10:9584/private_xxxx`. Do not use the one containing `/api/webhook/`.
+4. Save the form, then open **HA-MCP Server → Configure** and copy the URL marked **(direct access)**. It looks like `http://192.168.1.10:9584/private_xxxx`. Do not use the one containing `/api/webhook/`. If the address is `127.0.0.1`, `localhost` or `homeassistant.local`, replace it with your Home Assistant's IP address.
 5. Back in this add-on, open **Configuration**, paste it into **HA-MCP server URL**, select **Save**, and restart the add-on.
 
 **Check it:** the log should say `ha-mcp is reachable`. Then ask Claude "what lights do I have?".
@@ -42,9 +42,9 @@ The URL works like a password with administrator rights. Don't share it.
 
 This does not need HA-MCP.
 
-1. **Settings → Devices & Services → Add Integration → Model Context Protocol Server**. Keep the default **Assist** API.
+1. **Settings → Devices & Services → Add Integration → Model Context Protocol Server**. Keep the default **Assist** API. This is part of Home Assistant and is not the same as HA-MCP.
 2. **Settings → Voice assistants → Expose**: choose the devices Claude may control.
-3. Restart Home Assistant.
+3. Restart Home Assistant itself (**Settings → System → Restart**), not just this add-on.
 4. **Settings → Devices & Services**: add **Claude Code Agent** from the **Discovered** section, then select **Add a Claude agent** on its card.
 5. **Settings → Voice assistants**: add an assistant and choose your new agent under **Conversation agent**.
 
@@ -56,7 +56,8 @@ Look in the **Log** tab:
 |---|---|
 | `HA-MCP server URL is not set` | Do step 3 |
 | `not a complete URL` | Copy the whole URL again, starting with `http://` |
-| `ha-mcp did not answer` | Check that HA-MCP is running and **Network access** is **Local network** |
+| `ha-mcp is not answering` or `did not answer` | Check that HA-MCP is running and **Network access** is **Local network** |
+| `points to 127.0.0.1` or `localhost` | Copy the URL again, or replace the address with your Home Assistant's IP |
 | `HTTP 404` | The URL changed. Copy it again from HA-MCP |
 | `ha-mcp is reachable`, but Claude has no tools | Restart this add-on. This can happen after Home Assistant restarts |
 

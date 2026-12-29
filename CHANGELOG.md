@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.1
+
+**Connecting HA-MCP is easier to get right.** If HA-MCP already works for you, there is nothing to do.
+
+- If HA-MCP doesn't answer, the log now says why immediately, instead of waiting silently for two minutes.
+- A URL with `127.0.0.1` or `localhost` can never work from inside an add-on. The log now says so and explains how to get the right one.
+- You can paste the URL together with its "(direct access)" label. The add-on removes the label.
+- The setup steps now say when to copy the URL and which addresses to replace.
+
+**Clearer Assist messages.** The error about the Model Context Protocol Server now says that it only matters if you use Assist. The log also reminds you to restart Home Assistant if Claude Code Agent is missing from Devices & Services.
+
 ## 2.0.0
 
 **⚠️ Action needed if you use Remote Control: set up HA-MCP.** This release replaces the HA Vibecode Agent with [HA-MCP](https://github.com/homeassistant-ai/ha-mcp). Until you connect it, Remote Control works but has no Home Assistant tools. Assist and your Claude login are not affected.

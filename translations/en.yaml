@@ -12,7 +12,8 @@ configuration:
       HA-MCP integration, set its Network access to "Local network", then copy
       the URL marked "(direct access)" from Settings → Devices & Services →
       HA-MCP Server → Configure. It looks like
-      http://192.168.1.10:9584/private_xxxx. Treat it like a password. Leave
+      http://192.168.1.10:9584/private_xxxx. Use your Home Assistant's IP
+      address, not 127.0.0.1 or homeassistant.local. Treat it like a password. Leave
       blank to run without these tools; the Assist agent is unaffected. The
       Documentation tab has the full steps.
   debug_daemon_output:
